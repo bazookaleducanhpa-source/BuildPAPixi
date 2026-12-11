@@ -6,3 +6,4 @@ __pycache__/
 pixi-scene/public/sand-bucket.html
 playable-studio/builds/
 playable-studio/uploads/
+playable-studio/library-data.*

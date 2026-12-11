@@ -164,4 +164,61 @@ $('form').onsubmit=async e=>{
         $('#status').textContent=rows.map(r=>networks[r.network]+' · '+r.size.toLocaleString('vi-VN')+' bytes').join('\n');await history();
     }catch(err){$('#status').textContent=err.message;}finally{$('#build').disabled=false;}
 };
-Promise.all([listSources(localStorage.getItem('studio.source')),history()]).catch(e=>$('#status').textContent=e.message);
+const creativeId=new URLSearchParams(location.search).get('creative');
+async function openCreative(){
+    const db=await(await fetch('/api/library')).json();
+    const v=db.variants[creativeId];
+    if(!v)throw Error('Creative not found.');
+    const version=db.versions[v.version],concept=db.concepts[version.concept],app=db.apps[concept.app];
+    await listSources(version.source);
+    writeValues(v.values);$('#variant').value=v.name;
+    const main=$('main');
+    const bar=document.createElement('header');bar.className='editorBar';
+    const brand=document.createElement('strong');brand.textContent='?  Playable Studio';
+    const title=document.createElement('span');title.textContent=version.name;
+    const exit=document.createElement('a');exit.textContent='Exit Editor';exit.href='/#version/'+version.id;
+    const save=document.createElement('button');save.type='button';save.textContent='Save Creative';save.className='editorSave';
+    bar.append(brand,title,exit,save);
+    const left=document.createElement('aside');left.className='editorLeft';
+    const nameLabel=document.createElement('label');nameLabel.textContent='Creative Name';nameLabel.append($('#variant'));
+    const sidebarTitle=document.createElement('div');sidebarTitle.className='creativeListTitle';
+    const caption=document.createElement('h3');caption.textContent='Creatives';
+    const add=document.createElement('button');add.type='button';add.textContent='＋ Add';
+    add.onclick=async()=>{
+        const name=window.prompt('New creative name');if(!name?.trim())return;
+        try{const result=await post('library',{action:'variant',version:version.id,name});location.assign('/editor?creative='+result.id);}
+        catch(err){$('#status').textContent=err.message;}
+    };
+    sidebarTitle.append(caption,add);
+    const choose=document.createElement('select');choose.setAttribute('aria-label','Select creative');
+    Object.values(db.variants).filter(x=>x.version===version.id).forEach(x=>choose.add(opt(x.name,x.id)));choose.value=v.id;
+    choose.onchange=()=>location.assign('/editor?creative='+choose.value);
+    const intro=document.createElement('p');intro.textContent=app.name+' / '+concept.name;
+    const download=document.createElement('a');download.href='/#download/'+v.id;download.textContent='Download networks ?';
+    const sections=document.createElement('h3');sections.textContent='Sections';sections.style.marginTop='30px';
+    const filter=document.createElement('input');filter.type='search';filter.placeholder='Search settings';
+    filter.oninput=()=>{for(const el of controls.values())el.parentElement.hidden=!el.parentElement.textContent.toLowerCase().includes(filter.value.toLowerCase());};
+    const section=document.createElement('button');section.type='button';section.textContent='Game Settings';section.onclick=()=>right.scrollIntoView({block:'nearest'});
+    left.append(sidebarTitle,choose,nameLabel,intro,download,sections,filter,section,$('#status'));
+    const middle=$('.preview');const right=document.createElement('section');right.className='editorFields';
+    const h=document.createElement('h3');h.textContent='Game Settings';right.append(h,$('#fields'),$('#rotationTools'),$('#defaults'));
+    document.querySelector('body>header').replaceWith(bar);main.className='editorGrid';main.replaceChildren(left,middle,right);
+    document.body.className='creativeEditor';
+    let revision=v.revision;
+    save.onclick=async()=>{
+        save.disabled=true;
+        try{
+            const selected=values();
+            await post('library',{action:'save',id:v.id,revision,name:$('#variant').value,values:selected});
+            revision++;choose.selectedOptions[0].textContent=$('#variant').value;
+            $('#status').textContent='Creative saved.';
+        }catch(err){$('#status').textContent=err.message;}finally{save.disabled=false;}
+    };
+    // Rotation controls and preview are shared with the standalone Playground.
+    schedule();resize();
+}
+if(creativeId)openCreative().catch(e=>$('#status').textContent=e.message);
+else Promise.all([listSources(localStorage.getItem('studio.source')),history()]).then(async()=>{
+    const id=new URLSearchParams(location.search).get('artifact');
+    if(id){const rows=await(await fetch('/api/builds')).json();const row=rows.find(x=>x.id===id);if(!row)throw Error('Artifact not found');clearTimeout(debounce);replay=row;await preview(++previewVersion);}
+}).catch(e=>$('#status').textContent=e.message);

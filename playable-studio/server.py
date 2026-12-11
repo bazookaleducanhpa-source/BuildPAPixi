@@ -1,4 +1,5 @@
 import playground as pg
+import library
 import io
 import json
 import mimetypes
@@ -141,6 +142,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/api/library":
+            return self.reply({k:v for k,v in library.read().items() if k!="packages"})
         if path == "/api/sources":
             _,meta=pg.source("workspace")
             sources=[dict(id="workspace",**meta)]
@@ -149,13 +152,23 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/builds":
             rows = [json.loads(p.read_text()) for p in OUTPUT.glob("*/record.json")]
             return self.reply(sorted(rows, key=lambda r:r["created"], reverse=True))
+        bundle=re.fullmatch(r"/bundle/([a-f0-9]{32}(?:,[a-f0-9]{32}){1,5})",path)
+        if bundle:
+            output=io.BytesIO()
+            with zipfile.ZipFile(output,"w",zipfile.ZIP_DEFLATED) as archive:
+                for key in dict.fromkeys(bundle[1].split(",")):
+                    folder=OUTPUT/key
+                    if not (folder/"record.json").is_file():return self.send_error(404)
+                    row=json.loads((folder/"record.json").read_text())
+                    archive.write(folder/row["name"],row["network"]+"/"+row["name"])
+            return self.send(output.getvalue(),"application/zip",attachment="playable-networks.zip")
         match = re.fullmatch(r"/download/([a-f0-9]{32})", path)
         if match:
             folder = OUTPUT / match[1]
             if (folder / "record.json").exists():
                 name = json.loads((folder / "record.json").read_text())["name"]
                 return self.send((folder/name).read_bytes(), "application/octet-stream", attachment=name)
-        files = {"/": ROOT/"index.html", "/studio.js": ROOT/"studio.js", "/studio.css": ROOT/"studio.css",
+        files = {"/": ROOT/"library.html", "/editor": ROOT/"index.html", "/library.js": ROOT/"library.js", "/library.css": ROOT/"library.css", "/studio.js": ROOT/"studio.js", "/studio.css": ROOT/"studio.css",
                  "/preview": PROJECT/"dist/sand-bucket.html", "/logo.png": PROJECT/"public/art/SandBucketTitle.png"}
         file = files.get(path)
         if file and file.is_file():
@@ -164,9 +177,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         origin = f"http://127.0.0.1:{PORT}"
-        if self.path not in ("/api/build","/api/import","/api/preview","/api/export","/api/replay") or self.headers.get("Host") != origin[7:] or self.headers.get("Origin") != origin:
+        if self.path not in ("/api/build","/api/import","/api/preview","/api/export","/api/replay","/api/library","/api/packages") or self.headers.get("Host") != origin[7:] or self.headers.get("Origin") != origin:
             return self.reply({"error":"YÃªu cáº§u khÃ´ng há»£p lá»‡."}, 403)
-        locking=self.path in ("/api/build","/api/export")
+        locking=self.path in ("/api/build","/api/export","/api/packages")
         if locking and not LOCK.acquire(blocking=False):
             return self.reply({"error":"Má»™t build khÃ¡c Ä‘ang cháº¡y."}, 409)
         try:
@@ -176,6 +189,12 @@ class Handler(BaseHTTPRequestHandler):
             params = json.loads(self.rfile.read(length))
             if not isinstance(params, dict):
                 raise ValueError("Dá»¯ liá»‡u build khÃ´ng há»£p lá»‡.")
+            if self.path=="/api/library":
+                if params.get("action")=="version" and params.get("source")=="workspace":
+                    with LOCK: compile_project()
+                return self.reply(library.mutate(params,store_link))
+            if self.path=="/api/packages":
+                return self.reply(library.prepare(params["id"],build))
             if self.path=="/api/replay":
                 key=params.get("id","")
                 if not re.fullmatch(r"[a-f0-9]{32}",key): raise ValueError("Build ID không hợp lệ.")

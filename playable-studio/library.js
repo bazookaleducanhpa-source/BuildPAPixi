@@ -1,0 +1,105 @@
+const $=s=>document.querySelector(s);
+const names={unity:'Unity Ads',applovin:'AppLovin',google:'Google Ads',mintegral:'Mintegral',pangle:'TikTok / Pangle',web:'Web offline'};
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db,sources,app,concept,version,variant,route,token=0,packages=[];
+const all=(table)=>Object.values(db[table]);
+const children=(table,key,id)=>all(table).filter(row=>row[key]===id);
+const href=(kind,id)=>'#'+kind+'/'+id;
+const edit=id=>'/editor?creative='+id;
+const link=(text,url)=>'<a href="'+esc(url)+'">'+esc(text)+'</a>';
+const btn=(action,text,style='')=>'<button class="'+style+'" data-action="'+action+'">'+esc(text)+'</button>';
+const date=s=>new Date(s).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+const icon=a=>a.icon?'<img class="icon" src="'+esc(a.icon)+'" alt="">':'<span class="icon initial">'+esc(a.name[0])+'</span>';
+const mb=n=>(n/1e6).toFixed(2)+' MB';
+async function api(path,data){
+ const r=await fetch('/api/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});
+ const value=await r.json();if(!r.ok)throw Error(value.error||r.statusText);return value;
+}
+function context(kind,id){
+ app=concept=version=variant=null;
+ if(kind==='download'){variant=db.variants[id];if(!variant)throw Error('Creative not found');id=variant.version;kind='version';}
+ if(kind==='version'){version=db.versions[id];if(!version)throw Error('Build not found');id=version.concept;kind='concept';}
+ if(kind==='concept'){concept=db.concepts[id];if(!concept)throw Error('Concept not found');id=concept.app;kind='app';}
+ if(kind==='app'){app=db.apps[id];if(!app)throw Error('App not found');}
+}
+async function load(){
+ const ticket=++token;closeMenu();$('#status').textContent='';
+ try{
+ const [lib,src]=await Promise.all([api('library'),api('sources')]);if(ticket!==token)return;
+ db=lib;sources=src;
+ const [kind,id]=location.hash.slice(1).split('/');route=kind||'library';context(route,id);
+ $('#crumb').innerHTML=[link('Creative Library','#'),app&&link(app.name,href('app',app.id)),concept&&link(concept.name,href('concept',concept.id)),version&&link(version.name,href('version',version.id)),variant&&esc(variant.name)].filter(Boolean).join('　›　');
+ const row=variant||version||concept||app;
+ $('#identity').innerHTML='<div class="identity">'+(app?icon(app):'')+'<div><h1>'+esc(row?.name||'Creative Library')+'</h1>'+(app?'<small>'+esc(variant?'Download creative':version?'Source build':concept?'Concept':'Application')+'</small>':'')+'</div></div>';
+ $('#actions').innerHTML=route==='library'?btn('newApp','＋ New App','primary'):route==='app'?btn('editApp','Edit Application')+btn('newConcept','＋ Concept','primary'):route==='concept'?btn('newVersion','＋ Build','primary'):route==='version'?btn('newCreative','＋ Creative','primary'):btn('editApp','Edit Application');
+ if(variant){packages=[];renderDownloads();const rows=await api('packages',{id:variant.id});if(ticket===token){packages=rows;renderDownloads();}}
+ else renderTable();
+ }catch(e){if(ticket===token)$('#status').textContent=e.message;}
+}
+function renderTable(){
+ const query=$('#search').value.toLowerCase();
+ let rows,columns,heading;
+ if(version){heading='Creatives';columns=['Creative Name','Creative ID','Updated',''];rows=children('variants','version',version.id);}
+ else if(concept){heading='Builds';columns=['Build Name','Source','Creatives','Updated'];rows=children('versions','concept',concept.id);}
+ else if(app){heading='Concepts';columns=['Concept Name','Builds','Status','Updated'];rows=children('concepts','app',app.id);}
+ else{heading='Apps';columns=['App Name','Platforms','Concepts Total','Updated',''];rows=all('apps');}
+ const matches=rows.filter(r=>r.name.toLowerCase().includes(query));
+ const body=matches.map(r=>{
+ const url=version?edit(r.id):href(concept?'version':app?'concept':'app',r.id);
+ const name='<td><a class="rowname" href="'+url+'">'+(!app?icon(r):'')+esc(r.name)+'</a></td>';
+ if(version)return '<tr>'+name+'<td>'+esc(r.id.slice(0,8).toUpperCase())+'</td><td>'+date(r.updated)+'</td><td class="tools"><a class="btn" title="Download networks" href="'+href('download',r.id)+'">⇩ Download</a> <button class="mini" aria-label="Creative actions" data-menu="'+r.id+'">⋮</button></td></tr>';
+ if(concept)return '<tr>'+name+'<td>'+esc(sources.find(s=>s.id===r.source)?.name||'Playable')+'</td><td>'+children('variants','version',r.id).length+'</td><td>'+date(r.updated)+'</td></tr>';
+ if(app)return '<tr>'+name+'<td>'+children('versions','concept',r.id).length+'</td><td><span class="tag">Draft</span></td><td>'+date(r.updated)+'</td></tr>';
+ return '<tr>'+name+'<td>'+[r.ios&&'iOS',r.android&&'Android'].filter(Boolean).join(' · ')+'</td><td>'+children('concepts','app',r.id).length+'</td><td>'+date(r.updated)+'</td><td class="tools"><button class="mini" data-app="'+r.id+'" aria-label="Edit app">⋮</button></td></tr>';
+ }).join('');
+ $('#content').innerHTML='<div class="heading">'+heading+'</div><div class="sheet"><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>'+(!body?'<div class="empty">No '+heading.toLowerCase()+' found.</div>':'')+'</div>';
+}
+function renderDownloads(){
+ const missing=(!app.ios&&!app.android)?'Add an App Store or Google Play URL to enable Unity Ads and AppLovin.':!app.ios?'App Store URL is empty. Store-link networks will use Google Play.':!app.android?'Google Play URL is empty. Store-link networks will use App Store.':'';
+ $('#content').innerHTML='<div class="export"><aside class="side"><small>CREATIVE</small><h2>'+esc(variant.name)+'</h2><p>'+esc(version.name)+'</p>'+link('Edit creative',edit(variant.id))+'</aside><section><div class="heading"><label><input type="checkbox" id="selectAll"> AD NETWORKS</label>'+btn('download','Download selected','primary')+'</div>'+(missing?'<p class="notice">'+esc(missing)+'</p>':'')+(packages.length?packages.map(r=>'<div class="net"><input type="checkbox" aria-label="'+names[r.network]+'" value="'+r.network+'" '+(r.error?'disabled':'')+'><strong>'+names[r.network]+'</strong><span class="size '+(r.error||r.fits===false?'bad':'')+'" title="'+esc(r.error||r.size+' bytes')+'">'+esc(r.error||mb(r.size))+'</span>'+(r.error?'':link('↓','/download/'+r.id))+'</div>').join(''):'<p>Preparing network files…</p>')+'</section></div>';
+}
+const field=(key,label,value='',type='text')=>'<label for="f-'+key+'">'+esc(label)+'</label><input id="f-'+key+'" name="'+key+'" type="'+type+'" value="'+esc(value)+'">';
+const select=(key,label,items,val)=>'<label>'+esc(label)+'<select name="'+key+'">'+items.map(([k,v])=>'<option value="'+esc(k)+'" '+(k===val?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>';
+function dialog(title,html,submit,run){
+ $('#dialog h2').textContent=title;$('#inputs').innerHTML=html;$('#submit').textContent=submit;$('#error').textContent='';$('#dialog').showModal();
+ $('#form').onsubmit=async e=>{e.preventDefault();$('#submit').disabled=true;try{await run(Object.fromEntries(new FormData(e.target)));$('#dialog').close();await load();}catch(err){$('#error').textContent=err.message;}finally{$('#submit').disabled=false;}};
+}
+function fileData(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=reject;r.readAsDataURL(file);});}
+function appForm(a){
+ dialog(a?'Edit the App':'New App',field('ios','Apple URL',a?.ios,'url')+field('android','Google Play URL',a?.android,'url')+field('name','App Name',a?.name)+'<label>App icon<input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label>',a?'Update App':'Create App',async d=>{
+ const image=d.image;if(image.size>1024*1024)throw Error('Icon must be under 1 MiB.');
+ await api('library',{action:'app',id:a?.id,name:d.name,ios:d.ios,android:d.android,icon:image.size?await fileData(image):a?.icon||''});
+ });
+}
+function action(which,id){
+ if(which==='newApp'||which==='editApp')return appForm(which==='editApp'?app:null);
+ if(which==='newConcept')return dialog('New Concept',field('name','Concept Name'),'Create Concept',d=>api('library',{...d,action:'concept',app:app.id}));
+ if(which==='newVersion' && !all('concepts').length){$('#status').textContent='Create an app and a concept first.';return;}
+ if(which==='newVersion')return dialog('Add Build',field('name','Build Name')+select('concept','Destination concept',all('concepts').map(c=>[c.id,db.apps[c.app].name+' / '+c.name]),concept?.id)+select('source','Playable source',sources.map(s=>[s.id,s.name]),'workspace')+'<label>Or upload a standalone HTML / ZIP<input name="file" type="file" accept=".html,.htm,.zip"></label>','Add Build',async d=>{
+ let src=d.source;if(d.file.size){if(d.file.size>32*1024*1024)throw Error('File exceeds 32 MiB.');src=(await api('import',{name:d.file.name,data:(await fileData(d.file)).split(',')[1]})).id;}
+ const r=await api('library',{action:'version',source:src,name:d.name,concept:d.concept});location.hash=href('version',r.id);
+ });
+ if(which==='newCreative')return dialog('New Creative',field('name','Creative Name'),'Create Creative',d=>api('library',{...d,action:'variant',version:version.id}));
+ if(which==='duplicate')return dialog('Duplicate Creative',field('name','Creative Name',db.variants[id].name+' Copy'),'Duplicate',d=>api('library',{...d,action:which,id}));
+ if(which==='move')return dialog('Move Creative',select('version','Destination build',all('versions').filter(v=>v.id!==version.id).map(v=>{const c=db.concepts[v.concept];return [v.id,db.apps[c.app].name+' / '+c.name+' / '+v.name];})),'Move',d=>api('library',{...d,action:which,id}));
+ if(which==='delete')return dialog('Delete Creative','<p>Delete <b>'+esc(db.variants[id].name)+'</b>?</p>','Delete',()=>api('library',{action:which,id}));
+ if(which==='download'){
+ const ids=[...document.querySelectorAll('.net input:checked')].map(el=>packages.find(r=>r.network===el.value).id);
+ if(!ids.length){$('#status').textContent='Select at least one network.';return;}
+ const a=document.createElement('a');a.href=ids.length===1?'/download/'+ids[0]:'/bundle/'+ids.join(',');a.click();
+ }
+}
+function closeMenu(){document.querySelector('.menu')?.remove();}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('button,a,input');if(!el){closeMenu();return;}
+ if(el.dataset.menu){
+ closeMenu();const menu=document.createElement('div');menu.className='menu';menu.dataset.id=el.dataset.menu;
+ menu.innerHTML=btn('duplicate','Duplicate')+btn('move','Move')+btn('delete','Delete');document.body.append(menu);
+ const rect=el.getBoundingClientRect();menu.style.left=Math.min(innerWidth-165,rect.right-150)+'px';menu.style.top=Math.min(innerHeight-menu.offsetHeight-4,rect.bottom)+'px';return;
+ }
+ const id=el.closest('.menu')?.dataset.id;closeMenu();
+ if(el.dataset.app)appForm(db.apps[el.dataset.app]);else if(el.dataset.action)action(el.dataset.action,id);
+ if(el.id==='selectAll')document.querySelectorAll('.net input:not(:disabled)').forEach(n=>n.checked=el.checked);
+});
+$('#cancel').onclick=$('#close').onclick=()=>$('#dialog').close();$('#search').oninput=()=>{if(!variant)renderTable();};
+window.addEventListener('hashchange',()=>{$('#search').value='';load();});load();

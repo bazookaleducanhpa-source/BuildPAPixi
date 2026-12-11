@@ -1,0 +1,145 @@
+"""Local creative library. All edits are serialized and published by atomic rename."""
+import base64
+import copy
+import hashlib
+import json
+import re
+import threading
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+import playground as pg
+
+FILE = Path(__file__).with_name("library-data.json")
+LOCK = threading.RLock()
+NETWORKS = ("unity", "applovin", "mintegral", "google", "pangle", "web")
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def item(name, **data):
+    return dict(id=uuid.uuid4().hex, name=name, updated=now(), **data)
+
+
+def put(db, table, row):
+    db[table][row["id"]] = row
+    return row
+
+
+def save(db):
+    tmp = FILE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(db, ensure_ascii=False), encoding="utf8")
+    tmp.replace(FILE)
+
+
+def snapshot(key):
+    html, _ = pg.source(key)
+    if key != "workspace":
+        return key
+    # Imported sources are immutable; pin workspace builds to their compiled HTML.
+    return pg.import_source(dict(name="Sand Bucket.html",data=base64.b64encode(html.encode()).decode()))["id"]
+
+
+def add_version(db, concept, name, source):
+    version=put(db,"versions",item(name,concept=concept,source=snapshot(source)))
+    put(db,"variants",item("Default",version=version["id"],values={},revision=1))
+    return version
+
+
+def read():
+    with LOCK:
+        if FILE.exists():
+            return json.loads(FILE.read_text(encoding="utf8"))
+        db={t:{} for t in ("apps","concepts","versions","variants","packages")}
+        app=put(db,"apps",item("Sand Bucket: Color Jam",ios="",android="",icon="/logo.png"))
+        concept=put(db,"concepts",item("Sand Bucket · PixiJS",app=app["id"]))
+        add_version(db,concept["id"],"Build 1","workspace")
+        save(db)
+        return db
+
+
+def context(db, key):
+    variant=db["variants"][key]
+    version=db["versions"][variant["version"]]
+    concept=db["concepts"][version["concept"]]
+    return variant,version,concept,db["apps"][concept["app"]]
+
+
+def title(params):
+    name=str(params.get("name","")).strip()
+    if not 1<=len(name)<=140: raise ValueError("Enter a name (1–140 characters).")
+    return name
+
+
+def mutate(p, check_url):
+    with LOCK:
+        db=read()
+        op=p.get("action")
+        key=p.get("id")
+        if op=="app":
+            row=db["apps"][key] if key else put(db,"apps",item(title(p)))
+            urls={k:check_url(p[k],host) if p.get(k) else "" for k,host in (("ios","apps.apple.com"),("android","play.google.com"))}
+            icon=p.get("icon",row.get("icon",""))
+            if icon not in ("","/logo.png") and not re.fullmatch(r"data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]{1,1500000}",icon):
+                raise ValueError("Invalid icon.")
+            row.update(name=title(p),icon=icon,updated=now(),**urls)
+        elif op=="concept":
+            app=db["apps"][p["app"]]
+            row=put(db,"concepts",item(title(p),app=app["id"]))
+            app["updated"]=now()
+        elif op=="version":
+            concept=db["concepts"][p["concept"]]
+            row=add_version(db,concept["id"],title(p),p["source"])
+            concept["updated"]=now()
+        elif op=="variant":
+            version=db["versions"][p["version"]]
+            row=put(db,"variants",item(title(p),version=version["id"],values={},revision=1))
+        elif op in ("save","duplicate","move","delete"):
+            row,version,concept,app=context(db,key)
+            if op=="save":
+                if row["revision"]!=p.get("revision"): raise ValueError("Creative changed. Reload before saving.")
+                _,meta=pg.source(version["source"])
+                row.update(name=title(p),values={f["key"]:pg.validate(f,p["values"].get(f["key"],f["default"])) for f in meta["fields"]})
+            elif op=="duplicate":
+                row=put(db,"variants",item(title(p) if p.get("name") else row["name"]+" Copy",version=row["version"],values=copy.deepcopy(row["values"]),revision=0))
+            elif op=="move":
+                dest=db["versions"][p["version"]]
+                _,meta=pg.source(dest["source"])
+                fields={f["key"]:f for f in meta["fields"]}
+                _,old_meta=pg.source(version["source"])
+                current={f["key"]:row["values"].get(f["key"],f["default"]) for f in old_meta["fields"]}
+                for k,v in current.items():
+                    if k not in fields: raise ValueError("Destination build uses different fields.")
+                    pg.validate(fields[k],v)
+                row["values"]=current
+                row["version"]=dest["id"]
+            else:
+                del db["variants"][key]
+            row["revision"]+=1
+            row["updated"]=now()
+            version["updated"]=concept["updated"]=app["updated"]=now()
+        else: raise ValueError("Unknown library operation.")
+        save(db)
+        return {"id":row["id"]}
+
+
+def prepare(key, build):
+    with LOCK:
+        db=read()
+        variant,version,_,app=context(db,key)
+        signature=hashlib.sha256(json.dumps([version["source"],variant["values"],variant["name"],app["ios"],app["android"]],sort_keys=True).encode()).hexdigest()
+        cache=db["packages"].get(key,{})
+        if cache.get("signature")==signature: return cache["rows"]
+        html,meta=pg.source(version["source"])
+        html=pg.configure(html,meta,variant["values"])
+        results=[]
+        for n in NETWORKS:
+            if n in ("unity","applovin") and not(app["ios"] or app["android"]):
+                results.append(dict(network=n,error="Add a store URL to the app."))
+            else:
+                results.append(build(dict(network=n,ios=app["ios"],android=app["android"]),html,app["name"],variant["name"]))
+        db["packages"][key]={"signature":signature,"rows":results}
+        save(db)
+        return results
