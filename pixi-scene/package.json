@@ -1,0 +1,14 @@
+{
+  "name": "sand-bucket-pixi",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node standalone.mjs"
+  },
+  "dependencies": {
+    "pixi.js": "7.4.3"
+  },
+  "devDependencies": {
+    "vite": "^7.0.0"
+  }
+}

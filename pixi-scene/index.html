@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sand Bucket · PixiJS</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#292439;color:#fff;font:700 16px system-ui}main{container-type:inline-size;position:relative;width:min(100vw,50dvh);height:min(200vw,100dvh);margin:auto;background:radial-gradient(ellipse at 50% 35%,#514763,#3c344e);overflow:hidden}canvas{display:block;width:100%;height:100%;touch-action:none}header{position:absolute;inset:2% 3% auto;display:flex;justify-content:space-between;align-items:center;pointer-events:none}time,button{color:white;font:inherit;border-radius:8px;padding:.25em .7em}time{background:#825429;border:2px solid #e4ad64;font-variant-numeric:tabular-nums}button{pointer-events:auto;cursor:pointer;background:#528820;border:2px solid #a3cf59}#end{position:absolute;inset:0;background:#252032c9;display:grid;place-content:center;text-align:center;gap:12px}#end[hidden]{display:none}
+main{background:#493f5c url(/art/backdrop.png) repeat;background-size:40% auto}
+time{background:#825429;border:2px solid #e4ad64;border-radius:7px;color:#fff1cd;text-align:center;width:25%;font-size:6.4cqw;line-height:1.15;padding:.16em 0}
+header{inset:2% 2.5% auto}
+#download{pointer-events:auto;width:26%}#download img{display:block;width:100%}
+#end{z-index:2;display:grid;place-items:center;background:rgba(22,16,35,.72)}
+#end[hidden]{display:none}
+.card{display:grid;justify-items:center;gap:22px;animation:card-in .5s cubic-bezier(.2,.95,.4,1.25) both}
+.card h2{margin:0;color:white;font:900 clamp(30px,9vw,54px)/1.08 system-ui;text-transform:uppercase;text-shadow:0 3px 2px #272032}
+.card h2 img{display:block;width:min(76vw,34dvh);height:auto}
+.card a{display:block;width:min(46vw,21dvh);animation:pulse 1s .5s ease-in-out infinite alternate}
+#endCTA img{display:none;width:100%;height:auto}
+#end[data-result="win"] .continue,#end[data-result="lose"] .retry{display:block}
+main:has(#end:not([hidden])) header{visibility:hidden}
+.card a:focus-visible{outline:3px solid white;border-radius:15px}
+@keyframes card-in{from{transform:scale(.8);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes pulse{from{transform:scale(1)}to{transform:scale(1.1)}}
+@media(prefers-reduced-motion:reduce){.card,.card a{animation:none}}
+</style></head><body><main><header><time>01:00</time><a id="download" href="./sand-bucket.html" download><img src="/art/PixelLandDownload.png" alt="Download"></a></header><section id="end" role="dialog" aria-modal="true" aria-labelledby="endTitle" hidden><div class="card">
+<h2 id="endTitle"><img src="/art/SandBucketTitle.png" alt="Sand Bucket"></h2>
+<a id="endCTA" href="./sand-bucket.html" download><img class="continue" src="/art/EndContinue.png" alt="Continue"><img class="retry" src="/art/EndTryAgain.png" alt="Try Again"></a></div></section></main><script type="module" src="/src.js"></script></body></html>

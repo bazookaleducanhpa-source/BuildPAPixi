@@ -1,0 +1,8 @@
+node_modules/
+dist/
+__pycache__/
+*.pyc
+.env*
+pixi-scene/public/sand-bucket.html
+playable-studio/builds/
+playable-studio/uploads/
