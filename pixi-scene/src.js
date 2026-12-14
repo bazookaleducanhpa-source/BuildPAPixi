@@ -483,6 +483,7 @@ function collect(){
                 depth:depth*4,duration:(.43+Math.random()*.108)*1.8,
                 age:-Math.random()*.065,slot,bucket,grains,color:palette[v.c]});
         }
+        if(chosen.length)window.dispatchEvent(new Event('sand-flow'));
         bucket.pending+=chosen.length;
     });
 }

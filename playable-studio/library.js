@@ -28,31 +28,34 @@ async function load(){
  const [lib,src]=await Promise.all([api('library'),api('sources')]);if(ticket!==token)return;
  db=lib;sources=src;
  const [kind,id]=location.hash.slice(1).split('/');route=kind||'library';context(route,id);
- $('#crumb').innerHTML=[link('Creative Library','#'),app&&link(app.name,href('app',app.id)),concept&&link(concept.name,href('concept',concept.id)),version&&link(version.name,href('version',version.id)),variant&&esc(variant.name)].filter(Boolean).join('　›　');
+ if(route==='version'){location.replace(href('concept',concept.id));return;}
+ $('#crumb').innerHTML=[link('Creative Library','#'),app&&link(app.name,href('app',app.id)),concept&&link(concept.name,href('concept',concept.id)),variant&&esc(variant.name)].filter(Boolean).join('　›　');
  const row=variant||version||concept||app;
  $('#identity').innerHTML='<div class="identity">'+(app?icon(app):'')+'<div><h1>'+esc(row?.name||'Creative Library')+'</h1>'+(app?'<small>'+esc(variant?'Download creative':version?'Source build':concept?'Concept':'Application')+'</small>':'')+'</div></div>';
- $('#actions').innerHTML=route==='library'?btn('newApp','＋ New App','primary'):route==='app'?btn('editApp','Edit Application')+btn('newConcept','＋ Concept','primary'):route==='concept'?btn('newVersion','＋ Build','primary'):route==='version'?btn('newCreative','＋ Creative','primary'):btn('editApp','Edit Application');
+ $('#actions').innerHTML=route==='library'?btn('newApp','＋ New App','primary'):route==='app'?btn('editApp','Edit Application')+btn('newConcept','＋ Concept','primary'):route==='concept'?btn('renameConcept','Rename Concept')+(children('versions','concept',concept.id).length?btn('newCreative','+ Creative'):'')+btn('newVersion','＋ Build','primary'):route==='version'?btn('newCreative','＋ Creative','primary'):btn('editApp','Edit Application');
  if(variant){packages=[];renderDownloads();const rows=await api('packages',{id:variant.id});if(ticket===token){packages=rows;renderDownloads();}}
  else renderTable();
  }catch(e){if(ticket===token)$('#status').textContent=e.message;}
 }
+let selectedCreative="";
 function renderTable(){
  const query=$('#search').value.toLowerCase();
  let rows,columns,heading;
- if(version){heading='Creatives';columns=['Creative Name','Creative ID','Updated',''];rows=children('variants','version',version.id);}
- else if(concept){heading='Builds';columns=['Build Name','Source','Creatives','Updated'];rows=children('versions','concept',concept.id);}
- else if(app){heading='Concepts';columns=['Concept Name','Builds','Status','Updated'];rows=children('concepts','app',app.id);}
+ if(concept){heading='Creatives';columns=['Creative Name','Build','Updated',''];rows=all('variants').filter(r=>db.versions[r.version]?.concept===concept.id);}
+ else if(app){heading='Concepts';columns=['Concept Name','Creatives','Status','Updated',''];rows=children('concepts','app',app.id);}
  else{heading='Apps';columns=['App Name','Platforms','Concepts Total','Updated',''];rows=all('apps');}
  const matches=rows.filter(r=>r.name.toLowerCase().includes(query));
+ if(concept)matches.sort((a,b)=>b.updated.localeCompare(a.updated));
+ if(!matches.some(r=>r.id===selectedCreative))selectedCreative="";
+ const selector=concept?'<div class="group"><select id="creativeSelect" aria-label="Select creative"><option value="">Select creative…</option>'+matches.map(r=>'<option value="'+r.id+'" '+(r.id===selectedCreative?'selected':'')+'>'+esc(r.name)+'</option>').join('')+'</select><button id="renameSelected" '+(selectedCreative?'':'disabled')+'>Rename</button></div>':'';
  const body=matches.map(r=>{
- const url=version?edit(r.id):href(concept?'version':app?'concept':'app',r.id);
+ const url=concept?edit(r.id):href(app?'concept':'app',r.id);
  const name='<td><a class="rowname" href="'+url+'">'+(!app?icon(r):'')+esc(r.name)+'</a></td>';
- if(version)return '<tr>'+name+'<td>'+esc(r.id.slice(0,8).toUpperCase())+'</td><td>'+date(r.updated)+'</td><td class="tools"><a class="btn" title="Download networks" href="'+href('download',r.id)+'">⇩ Download</a> <button class="mini" aria-label="Creative actions" data-menu="'+r.id+'">⋮</button></td></tr>';
- if(concept)return '<tr>'+name+'<td>'+esc(sources.find(s=>s.id===r.source)?.name||'Playable')+'</td><td>'+children('variants','version',r.id).length+'</td><td>'+date(r.updated)+'</td></tr>';
- if(app)return '<tr>'+name+'<td>'+children('versions','concept',r.id).length+'</td><td><span class="tag">Draft</span></td><td>'+date(r.updated)+'</td></tr>';
+ if(concept)return '<tr class="'+(r.id===selectedCreative?'selectedCreative':'')+'">'+name+'<td>'+esc(db.versions[r.version].name)+'</td><td>'+date(r.updated)+'</td><td class="tools"><a class="btn" title="Download networks" href="'+href('download',r.id)+'">⇩ Download</a> <button class="mini" aria-label="Creative actions" data-menu="'+r.id+'">⋮</button></td></tr>';
+ if(app)return '<tr>'+name+'<td>'+all('variants').filter(v=>db.versions[v.version]?.concept===r.id).length+'</td><td><span class="tag">Draft</span></td><td>'+date(r.updated)+'</td><td class="tools"><button data-concept-rename="'+r.id+'">Rename</button></td></tr>';
  return '<tr>'+name+'<td>'+[r.ios&&'iOS',r.android&&'Android'].filter(Boolean).join(' · ')+'</td><td>'+children('concepts','app',r.id).length+'</td><td>'+date(r.updated)+'</td><td class="tools"><button class="mini" data-app="'+r.id+'" aria-label="Edit app">⋮</button></td></tr>';
  }).join('');
- $('#content').innerHTML='<div class="heading">'+heading+'</div><div class="sheet"><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>'+(!body?'<div class="empty">No '+heading.toLowerCase()+' found.</div>':'')+'</div>';
+ $('#content').innerHTML='<div class="heading">'+heading+selector+'</div><div class="sheet"><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>'+(!body?'<div class="empty">No '+heading.toLowerCase()+' found.</div>':'')+'</div>';
 }
 function renderDownloads(){
  const missing=(!app.ios&&!app.android)?'Add an App Store or Google Play URL to enable Unity Ads and AppLovin.':!app.ios?'App Store URL is empty. Store-link networks will use Google Play.':!app.android?'Google Play URL is empty. Store-link networks will use App Store.':'';
@@ -73,15 +76,24 @@ function appForm(a){
 }
 function action(which,id){
  if(which==='newApp'||which==='editApp')return appForm(which==='editApp'?app:null);
+ if(which==='renameConcept'){
+ const c=db.concepts[id]||concept;
+ return dialog('Rename Concept',field('name','Concept Name',c.name),'Rename',d=>api('library',{...d,action:which,id:c.id,previousName:c.name}));
+ }
  if(which==='newConcept')return dialog('New Concept',field('name','Concept Name'),'Create Concept',d=>api('library',{...d,action:'concept',app:app.id}));
  if(which==='newVersion' && !all('concepts').length){$('#status').textContent='Create an app and a concept first.';return;}
  if(which==='newVersion')return dialog('Add Build',field('name','Build Name')+select('concept','Destination concept',all('concepts').map(c=>[c.id,db.apps[c.app].name+' / '+c.name]),concept?.id)+select('source','Playable source',sources.map(s=>[s.id,s.name]),'workspace')+'<label>Or upload a standalone HTML / ZIP<input name="file" type="file" accept=".html,.htm,.zip"></label>','Add Build',async d=>{
  let src=d.source;if(d.file.size){if(d.file.size>32*1024*1024)throw Error('File exceeds 32 MiB.');src=(await api('import',{name:d.file.name,data:(await fileData(d.file)).split(',')[1]})).id;}
- const r=await api('library',{action:'version',source:src,name:d.name,concept:d.concept});location.hash=href('version',r.id);
+ const r=await api('library',{action:'version',source:src,name:d.name,concept:d.concept});location.hash=href('concept',d.concept);
  });
- if(which==='newCreative')return dialog('New Creative',field('name','Creative Name'),'Create Creative',d=>api('library',{...d,action:'variant',version:version.id}));
+ if(which==='newCreative')return dialog('New Creative',field('name','Creative Name')+select('version','Source build',children('versions','concept',concept.id).map(v=>[v.id,v.name])),'Create Creative',d=>api('library',{...d,action:'variant'}));
+ if(which==='renameBuild'){
+ const build=db.versions[id];
+ return dialog('Rename Build',field('name','Build Name',build.name),'Rename',d=>api('library',{...d,action:which,id,previousName:build.name}));
+ }
+ if(which==='rename')return dialog('Rename Creative',field('name','Creative Name',db.variants[id].name),'Rename',d=>api('library',{...d,action:which,id,revision:db.variants[id].revision}));
  if(which==='duplicate')return dialog('Duplicate Creative',field('name','Creative Name',db.variants[id].name+' Copy'),'Duplicate',d=>api('library',{...d,action:which,id}));
- if(which==='move')return dialog('Move Creative',select('version','Destination build',all('versions').filter(v=>v.id!==version.id).map(v=>{const c=db.concepts[v.concept];return [v.id,db.apps[c.app].name+' / '+c.name+' / '+v.name];})),'Move',d=>api('library',{...d,action:which,id}));
+ if(which==='move')return dialog('Move Creative',select('version','Destination build',all('versions').filter(v=>v.id!==db.variants[id].version).map(v=>{const c=db.concepts[v.concept];return [v.id,db.apps[c.app].name+' / '+c.name+' / '+v.name];})),'Move',d=>api('library',{...d,action:which,id}));
  if(which==='delete')return dialog('Delete Creative','<p>Delete <b>'+esc(db.variants[id].name)+'</b>?</p>','Delete',()=>api('library',{action:which,id}));
  if(which==='download'){
  const ids=[...document.querySelectorAll('.net input:checked')].map(el=>packages.find(r=>r.network===el.value).id);
@@ -94,12 +106,21 @@ document.addEventListener('click',e=>{
  const el=e.target.closest('button,a,input');if(!el){closeMenu();return;}
  if(el.dataset.menu){
  closeMenu();const menu=document.createElement('div');menu.className='menu';menu.dataset.id=el.dataset.menu;
- menu.innerHTML=btn('duplicate','Duplicate')+btn('move','Move')+btn('delete','Delete');document.body.append(menu);
+ menu.innerHTML='<button data-build-rename="'+db.variants[el.dataset.menu].version+'">Rename Build</button>'+btn('rename','Rename Creative')+btn('duplicate','Duplicate')+btn('move','Move')+btn('delete','Delete');document.body.append(menu);
  const rect=el.getBoundingClientRect();menu.style.left=Math.min(innerWidth-165,rect.right-150)+'px';menu.style.top=Math.min(innerHeight-menu.offsetHeight-4,rect.bottom)+'px';return;
  }
  const id=el.closest('.menu')?.dataset.id;closeMenu();
+ if(el.dataset.conceptRename)return action('renameConcept',el.dataset.conceptRename);
+ if(el.dataset.buildRename)return action('renameBuild',el.dataset.buildRename);
+ if(el.id==='renameSelected' && selectedCreative)return action('rename',selectedCreative);
  if(el.dataset.app)appForm(db.apps[el.dataset.app]);else if(el.dataset.action)action(el.dataset.action,id);
  if(el.id==='selectAll')document.querySelectorAll('.net input:not(:disabled)').forEach(n=>n.checked=el.checked);
 });
+document.addEventListener('change',e=>{
+ if(e.target.id==='creativeSelect'){selectedCreative=e.target.value;renderTable();$('#creativeSelect').focus();}
+});
 $('#cancel').onclick=$('#close').onclick=()=>$('#dialog').close();$('#search').oninput=()=>{if(!variant)renderTable();};
+window.addEventListener('focus',()=>{
+ if(route==='concept' && !$('#dialog').open && !document.querySelector('.menu'))load();
+});
 window.addEventListener('hashchange',()=>{$('#search').value='';load();});load();

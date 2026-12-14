@@ -1,0 +1,35 @@
+{
+  "name": "playable-studio-publisher",
+  "displayName": "Playable Studio Publisher",
+  "description": "Build a Pixi playable and publish a creative to your local Studio library.",
+  "publisher": "bazooka-studio",
+  "version": "1.1.2",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "playableStudio.publish",
+        "title": "Playable Studio: Build and Publish Creative"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "playableStudio.publish",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e",
+        "when": "isWorkspaceTrusted && workspaceFolderCount > 0"
+      }
+    ]
+  },
+  "activationEvents": [
+    "onUri"
+  ]
+}

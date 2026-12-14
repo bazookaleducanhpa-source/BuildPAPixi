@@ -1,8 +1,12 @@
+import audio_export
 import playground as pg
 import library
+from html import escape
 import io
 import json
 import mimetypes
+import os
+import sys
 import re
 import shutil
 import subprocess
@@ -16,7 +20,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT.parent / "pixi-scene"
-OUTPUT = ROOT / "builds"
+OUTPUT = pg.DATA / "builds"
 OUTPUT.mkdir(exist_ok=True)
 PORT = 8011
 LOCK = threading.Lock()
@@ -29,7 +33,8 @@ def compile_project():
         raise ValueError("Cáº§n cÃ i Node.js Ä‘á»ƒ build.")
     for args in [["node_modules/vite/bin/vite.js", "build"], ["standalone.mjs"]]:
         result = subprocess.run([node, *args], cwd=PROJECT, stdin=subprocess.DEVNULL,
-                                capture_output=True, encoding="utf8", errors="replace", timeout=180)
+                                capture_output=True, encoding="utf8", errors="replace", timeout=180,
+                                env={**os.environ,"PYTHON":sys.executable})
         if result.returncode:
             raise ValueError((result.stderr or result.stdout)[-1800:])
     return (PROJECT / "dist/sand-bucket.html").read_text(encoding="utf8")
@@ -51,6 +56,39 @@ def store_urls(params):
     if not (ios or android):
         raise ValueError("Nhập ít nhất một URL App Store hoặc Google Play.")
     return ios or android, android or ios
+
+
+def google_lazy_load(html):
+    # Keep module imports at top level. ES modules evaluate the game once,
+    # after both the document and its viewport become visible.
+    gate = """<script>
+window.studioAdVisible = new Promise(resolve => {
+    let inView = !('IntersectionObserver' in window);
+    let observer;
+    function check() {
+        if (document.hidden || !inView) return;
+        document.removeEventListener('visibilitychange', check);
+        if (observer) observer.disconnect();
+        resolve();
+    }
+    document.addEventListener('visibilitychange', check);
+    if (!inView) {
+        observer = new IntersectionObserver(entries => {
+            inView = entries[entries.length - 1].isIntersecting;
+            check();
+        });
+        observer.observe(document.documentElement);
+    }
+    check();
+});
+</script>"""
+    html = re.sub(r'(<head\b[^>]*>)', lambda m: m[1]+gate, html, count=1, flags=re.I)
+    def defer_module(match):
+        tag = match[1]
+        if re.search(r"""\btype\s*=\s*["']module["']""", tag, re.I) and not re.search(r'\ssrc\s*=', tag, re.I):
+            return tag + "\nawait window.studioAdVisible;\n" + match[2]
+        return match[0]
+    return re.sub(r'(<script\b[^>]*>)(.*?</script\s*>)', defer_module, html, flags=re.I|re.S)
 
 
 def build(params, html=None, source_name="Sand Bucket", variant=""):
@@ -75,32 +113,52 @@ if(window.mraid){if(mraid.getState()==='loading')mraid.addEventListener('ready',
 """
     elif network == "mintegral":
         sdk = ""
-        action = "window.install?.();"
+        action = 'if(typeof window.install==="function")window.install();'
         lifecycle = """
 window.playableActive=false;
 window.gameStart=function(){window.playableActive=true;window.dispatchEvent(new Event('playable-view'));};
 window.gameClose=function(){window.playableActive=false;window.dispatchEvent(new Event('playable-view'));};
-window.addEventListener('playable-ready',()=>window.gameReady?.(),{once:true});
-window.addEventListener('playable-end',()=>window.gameEnd?.(),{once:true});
+window.addEventListener('playable-ready',()=>{if(typeof window.gameReady==='function')window.gameReady();},{once:true});
+window.addEventListener('playable-end',()=>{if(typeof window.gameEnd==='function')window.gameEnd();},{once:true});
 """
     elif network == "google":
         sdk = ""
         head = '<meta name="ad.orientation" content="portrait"><script src="https://tpc.googlesyndication.com/pagead/gadgets/html5/api/exitapi.js"></script>'
-        action = "window.ExitApi?.exit();"
+        action = "if(typeof ExitApi!=='undefined' && typeof ExitApi.exit==='function')ExitApi.exit();"
     elif network == "pangle":
         action = "window.openAppStore?.();"
         sdk = '<script src="' + PANGLE + '"></script>'
     if html is None:
         html = compile_project()
+    if network == "google":
+        html = google_lazy_load(html)
     if network != "web":
         bridge = ('<script id="studio-network">'+lifecycle+
                   'window.playableInstall=function(){'+action+'};'+
                   """document.addEventListener('click',function(e){
+if(!(e.target instanceof Element))return;
+if(e.target.closest('#end') && !e.target.closest('#endCTA,[data-playable-cta]')){
+    e.stopImmediatePropagation();return;
+}
 if(!e.target.closest('#download,#endCTA,[data-playable-cta]'))return;
 e.preventDefault();e.stopImmediatePropagation();window.playableInstall();},true);</script>""")
         html = re.sub(r"(<head\b[^>]*>)",lambda m:m[1]+sdk+bridge,html,count=1,flags=re.I).replace('href="./sand-bucket.html" download', 'href="#"')
-    html = html.replace("</head>", head + "</head>", 1)
-    data = html.encode()
+    html = re.sub(r"</head\s*>", lambda m: head + m[0], html, count=1, flags=re.I)
+    if network == "mintegral":
+        # The standalone Sand Bucket generator puts its bundled module last in body.
+        # A classic async function keeps its private scope and top-level await working on file://.
+        if 'window.embeddedArt=' in html:
+            before, marker, tail = html.rpartition('<script type="module">')
+            code, close, after = tail.partition('</script>')
+            if marker and close and after.lstrip().lower().startswith('</body>'):
+                code = code.replace('Object.hasOwn(', 'Object.prototype.hasOwnProperty.call(')
+                html = before + '<script>(async function(){\n"use strict";\n' + code + '\n})();</script>' + after
+        # Keep encoding within the first 1024 bytes, before settings and SDK scripts.
+        html = re.sub(r'<meta\s+charset=["\']?utf-8["\']?\s*/?>', '', html, count=1, flags=re.I)
+        html = re.sub(r'<meta\s+name=["\']viewport["\'][^>]*>', '', html, count=1, flags=re.I)
+        meta = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no">'
+        html = re.sub(r'(<head\b[^>]*>)', lambda m: m[1]+meta, html, count=1, flags=re.I)
+    data = audio_export.optimize(html).encode()
     html_size = len(data)
     ext = "html"
     if network in ("pangle", "mintegral", "google"):
@@ -142,6 +200,34 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        preview = re.fullmatch(r"/preview/([a-f0-9]{32})/?", path)
+        if preview:
+            try:
+                creative, version, _, app = library.context(library.read(), preview[1])
+                source, meta = pg.source(version["source"])
+                game = pg.configure(source, meta, creative["values"])
+            except (KeyError, FileNotFoundError):
+                return self.send_error(404, "Creative not found")
+            except ValueError:
+                return self.send_error(422, "Invalid creative settings")
+            # Offline playables normally link back to their own HTML. Use the
+            # app's store destination for the shared preview instead.
+            if app.get("ios") or app.get("android"):
+                ios, android = store_urls(app)
+                target = android if "android" in self.headers.get("User-Agent","").lower() else ios
+                game = game.replace('href="./sand-bucket.html" download',
+                                    f'href="{escape(target)}" target="_blank" rel="noopener noreferrer"')
+            title = escape(creative["name"])
+            # Keep imported scripts in an opaque origin, as in the editor.
+            page = f"""<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer"><title>{title}</title>
+<style>body{{margin:0;background:#26213d}}iframe{{position:fixed;inset:0;width:100%;height:100%;border:0}}</style>
+</head><body><iframe title="{title}" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+srcdoc="{escape(game)}"></iframe></body></html>"""
+            return self.send(page.encode(), "text/html; charset=utf-8")
+        if path == "/api/share-origin":
+            return self.reply({"origin": os.environ.get("STUDIO_SHARE_ORIGIN","")})
         if path == "/api/library":
             return self.reply({k:v for k,v in library.read().items() if k!="packages"})
         if path == "/api/sources":
@@ -168,7 +254,7 @@ class Handler(BaseHTTPRequestHandler):
             if (folder / "record.json").exists():
                 name = json.loads((folder / "record.json").read_text())["name"]
                 return self.send((folder/name).read_bytes(), "application/octet-stream", attachment=name)
-        files = {"/": ROOT/"library.html", "/editor": ROOT/"index.html", "/library.js": ROOT/"library.js", "/library.css": ROOT/"library.css", "/studio.js": ROOT/"studio.js", "/studio.css": ROOT/"studio.css",
+        files = {"/golive": ROOT/"golive.html", "/": ROOT/"library.html", "/editor": ROOT/"index.html", "/library.js": ROOT/"library.js", "/library.css": ROOT/"library.css", "/studio.js": ROOT/"studio.js", "/studio.css": ROOT/"studio.css",
                  "/preview": PROJECT/"dist/sand-bucket.html", "/logo.png": PROJECT/"public/art/SandBucketTitle.png"}
         file = files.get(path)
         if file and file.is_file():
@@ -176,8 +262,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self):
-        origin = f"http://127.0.0.1:{PORT}"
-        if self.path not in ("/api/build","/api/import","/api/preview","/api/export","/api/replay","/api/library","/api/packages") or self.headers.get("Host") != origin[7:] or self.headers.get("Origin") != origin:
+        origin = os.environ.get("STUDIO_PUBLIC_ORIGIN", f"http://127.0.0.1:{PORT}").rstrip("/")
+        if self.path not in ("/api/build","/api/import","/api/preview","/api/export","/api/replay","/api/library","/api/packages") or self.headers.get("Host") != urlsplit(origin).netloc or self.headers.get("Origin") != origin:
             return self.reply({"error":"YÃªu cáº§u khÃ´ng há»£p lá»‡."}, 403)
         locking=self.path in ("/api/build","/api/export","/api/packages")
         if locking and not LOCK.acquire(blocking=False):
@@ -242,4 +328,4 @@ window.gameReady=()=>window.gameStart?.();window.gameEnd=()=>{ended=true;eventRe
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    ThreadingHTTPServer((os.environ.get("STUDIO_BIND", "127.0.0.1"), PORT), Handler).serve_forever()

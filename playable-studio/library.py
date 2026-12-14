@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import playground as pg
 
-FILE = Path(__file__).with_name("library-data.json")
+FILE = pg.DATA / "library-data.json"
 LOCK = threading.RLock()
 NETWORKS = ("unity", "applovin", "mintegral", "google", "pangle", "web")
 
@@ -42,9 +42,9 @@ def snapshot(key):
     return pg.import_source(dict(name="Sand Bucket.html",data=base64.b64encode(html.encode()).decode()))["id"]
 
 
-def add_version(db, concept, name, source):
+def add_version(db, concept, name, source, creative_name="Default"):
     version=put(db,"versions",item(name,concept=concept,source=snapshot(source)))
-    put(db,"variants",item("Default",version=version["id"],values={},revision=1))
+    put(db,"variants",item(creative_name,version=version["id"],values={},revision=1))
     return version
 
 
@@ -89,19 +89,35 @@ def mutate(p, check_url):
             app=db["apps"][p["app"]]
             row=put(db,"concepts",item(title(p),app=app["id"]))
             app["updated"]=now()
+        elif op=="renameConcept":
+            row=db["concepts"][key]
+            if row["name"]!=p.get("previousName"):
+                raise ValueError("Concept name changed. Reload before renaming.")
+            row.update(name=title(p),updated=now())
+            db["apps"][row["app"]]["updated"]=row["updated"]
         elif op=="version":
             concept=db["concepts"][p["concept"]]
-            row=add_version(db,concept["id"],title(p),p["source"])
+            row=add_version(db,concept["id"],title(p),p["source"],title(p))
             concept["updated"]=now()
+        elif op=="renameBuild":
+            row=db["versions"][key]
+            if row["name"]!=p.get("previousName"):
+                raise ValueError("Build name changed. Reload before renaming.")
+            row.update(name=title(p),updated=now())
+            concept=db["concepts"][row["concept"]]
+            concept["updated"]=db["apps"][concept["app"]]["updated"]=row["updated"]
         elif op=="variant":
             version=db["versions"][p["version"]]
             row=put(db,"variants",item(title(p),version=version["id"],values={},revision=1))
-        elif op in ("save","duplicate","move","delete"):
+        elif op in ("save","rename","duplicate","move","delete"):
             row,version,concept,app=context(db,key)
             if op=="save":
                 if row["revision"]!=p.get("revision"): raise ValueError("Creative changed. Reload before saving.")
                 _,meta=pg.source(version["source"])
                 row.update(name=title(p),values={f["key"]:pg.validate(f,p["values"].get(f["key"],f["default"])) for f in meta["fields"]})
+            elif op=="rename":
+                if row["revision"]!=p.get("revision"): raise ValueError("Creative changed. Reload before renaming.")
+                row["name"]=title(p)
             elif op=="duplicate":
                 row=put(db,"variants",item(title(p) if p.get("name") else row["name"]+" Copy",version=row["version"],values=copy.deepcopy(row["values"]),revision=0))
             elif op=="move":
@@ -129,7 +145,7 @@ def prepare(key, build):
     with LOCK:
         db=read()
         variant,version,_,app=context(db,key)
-        signature=hashlib.sha256(json.dumps([version["source"],variant["values"],variant["name"],app["ios"],app["android"]],sort_keys=True).encode()).hexdigest()
+        signature=hashlib.sha256(json.dumps(["network-adapters-v6",version["source"],variant["values"],variant["name"],app["ios"],app["android"]],sort_keys=True).encode()).hexdigest()
         cache=db["packages"].get(key,{})
         if cache.get("signature")==signature: return cache["rows"]
         html,meta=pg.source(version["source"])

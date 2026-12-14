@@ -1,0 +1,50 @@
+﻿<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-NONCE'; script-src 'nonce-NONCE'"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Build and upload</title>
+<style nonce="NONCE">
+*{box-sizing:border-box}
+body{margin:0;padding:0;background:var(--vscode-editor-background,#242428);color:var(--vscode-foreground,#eee);font:13px "Segoe UI",sans-serif}
+.publisher{width:100%;max-width:840px;margin:auto;padding:clamp(14px,4vw,36px)}
+header{font-size:21px;font-weight:600;margin-bottom:20px}
+nav,footer,.inputrow{display:flex;gap:8px;min-width:0}
+nav{border-bottom:1px solid var(--vscode-panel-border,#555);gap:16px}
+nav button{background:none;padding:9px 2px;border:0;border-bottom:2px solid transparent;border-radius:0}
+nav button.active{border-color:var(--vscode-focusBorder,#65afff);font-weight:600}
+button,input,select{color:inherit;font:inherit;border:1px solid var(--vscode-input-border,#626267);border-radius:4px;min-height:34px;padding:6px 10px}
+button{cursor:pointer;background:var(--vscode-button-secondaryBackground,#414147);color:var(--vscode-button-secondaryForeground,#eee)}
+button:hover{background:var(--vscode-button-secondaryHoverBackground,#51515a)}
+button:disabled{opacity:.55;cursor:wait}
+.primary{background:var(--vscode-button-background,#1769aa);color:var(--vscode-button-foreground,white)}
+.primary:hover{background:var(--vscode-button-hoverBackground,#227cc4)}
+h2{font-size:15px;margin:24px 0 14px}
+label{display:grid;grid-template-columns:170px minmax(0,1fr);align-items:center;gap:12px;margin:12px 0}
+input,select{width:100%;min-width:0;background:var(--vscode-input-background,#313135);color:var(--vscode-input-foreground,#eee)}
+.inputrow select,.inputrow input{flex:1}
+footer{padding-top:16px;border-top:1px solid var(--vscode-panel-border,#555);flex-wrap:wrap}
+footer button{flex:auto}
+#status{min-height:18px;color:var(--vscode-descriptionForeground,#c2dbed);overflow-wrap:anywhere}
+[hidden]{display:none!important}
+@media(max-width:600px){label{grid-template-columns:minmax(0,1fr);gap:6px}nav{gap:10px}footer button{flex:1 1 140px}}
+</style></head><body><div class="publisher"><header>Playable Studio</header><main>
+<nav><button id="buildTab">Build</button><button id="uploadTab" class="active">Upload to Creative Library</button></nav>
+<section id="destination"><h2>Creative Library</h2>
+<label>Available Applications<span class="inputrow"><select id="apps" aria-label="Available Applications"></select><button data-action="refresh" title="Refresh from Studio" aria-label="Refresh applications">↻</button></span></label>
+<label>Available Concepts<select id="concepts"></select></label><label id="newRow">Concept Name<input id="newName" maxlength="140"></label>
+<label>Build / Creative Name<input id="name" maxlength="140"></label></section>
+<section><h2>Playable file</h2><label>Standalone HTML / ZIP<span class="inputrow"><input readonly id="file"><button data-action="browse">Browse…</button></span></label></section>
+<p role="status" id="status"></p><footer><button data-action="play">▶ Play HTML</button><button data-action="build">Build project</button><button data-action="upload">Upload selected file</button><button class="primary" data-action="buildUpload">Build &amp; upload</button><button data-action="library">Open Creative Library</button></footer></main></div>
+<script nonce="NONCE">
+const api=acquireVsCodeApi(),el=id=>document.getElementById(id);
+let concepts=[],upload=true;
+function tab(value){upload=value;el('destination').hidden=!value;el('uploadTab').classList.toggle('active',value);el('buildTab').classList.toggle('active',!value);for(const b of document.querySelectorAll('[data-action="upload"],[data-action="buildUpload"]'))b.hidden=!value;}
+el('buildTab').onclick=()=>tab(false);el('uploadTab').onclick=()=>tab(true);
+function renderConcepts(id){const list=el('concepts');list.replaceChildren(...concepts.filter(c=>c.app===el('apps').value).map(c=>new Option(c.name,c.id)),new Option('< New Concept >',''));if([...list.options].some(o=>o.value===id))list.value=id;el('newRow').hidden=!!list.value;}
+el('apps').onchange=()=>renderConcepts();el('concepts').onchange=()=>el('newRow').hidden=!!el('concepts').value;
+document.addEventListener('click',e=>{const action=e.target.closest('[data-action]')?.dataset.action;if(action){el('status').textContent='';api.postMessage({action,app:el('apps').value,concept:el('concepts').value,newConcept:el('newName').value.trim(),name:el('name').value.trim()});}});
+window.addEventListener('message',({data:m})=>{
+ if(m.type==='library'){const a=el('apps'),previous=a.value||m.saved.app,c=a.options.length?el('concepts').value:m.saved.concept;concepts=m.concepts;a.replaceChildren(...m.apps.map(x=>new Option(x.name,x.id)));if(m.apps.some(x=>x.id===previous))a.value=previous;renderConcepts(c);if(!m.apps.length)el('status').textContent='Create an app in Creative Library, then refresh.';}
+ if(m.type==='published'){el('apps').value=m.app;renderConcepts(m.concept);}
+ if(m.type==='file'){el('file').value=m.name;if(!el('name').value && m.name)el('name').value=m.name.split(/[\\/]/).pop().replace(/\.[^.]+$/,'');}
+ if(m.type==='busy')for(const control of document.querySelectorAll('button,select,input'))control.disabled=m.value;
+ if(m.type==='status')el('status').textContent=m.text;
+});
+api.postMessage({action:'refresh'});
+</script></body></html>

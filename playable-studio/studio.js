@@ -93,7 +93,8 @@ async function preview(version){
         const frame=$('iframe');frame.onload=()=>{if(version===previewVersion)$('#previewStatus').textContent=(replay?networks[replay.network]+' · SDK mô phỏng · ':'Preview · ')+frame.style.width+' × '+frame.style.height;};
         clearRotation();resetChecks();
         if(!$('#rotationTools').hidden){
-            rotationSession=crypto.randomUUID();
+            // crypto.randomUUID is unavailable on HTTP LAN origins.
+            rotationSession=Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('');
             frame.srcdoc=html.replace(/<head\b[^>]*>/i,m=>m+'<script>window.studioRotationSession='+JSON.stringify(rotationSession)+'</script>');
         }else frame.srcdoc=html;
     }catch(e){if(version===previewVersion)$('#previewStatus').textContent=e.message;}
@@ -176,7 +177,7 @@ async function openCreative(){
     const bar=document.createElement('header');bar.className='editorBar';
     const brand=document.createElement('strong');brand.textContent='?  Playable Studio';
     const title=document.createElement('span');title.textContent=version.name;
-    const exit=document.createElement('a');exit.textContent='Exit Editor';exit.href='/#version/'+version.id;
+    const exit=document.createElement('a');exit.textContent='Exit Editor';exit.href='/#concept/'+concept.id;
     const save=document.createElement('button');save.type='button';save.textContent='Save Creative';save.className='editorSave';
     bar.append(brand,title,exit,save);
     const left=document.createElement('aside');left.className='editorLeft';
@@ -194,12 +195,35 @@ async function openCreative(){
     Object.values(db.variants).filter(x=>x.version===version.id).forEach(x=>choose.add(opt(x.name,x.id)));choose.value=v.id;
     choose.onchange=()=>location.assign('/editor?creative='+choose.value);
     const intro=document.createElement('p');intro.textContent=app.name+' / '+concept.name;
-    const download=document.createElement('a');download.href='/#download/'+v.id;download.textContent='Download networks ?';
+    const download=document.createElement('a');download.href='/#download/'+v.id;download.textContent='Download networks ↗';
+    const sharing=document.createElement('div');sharing.className='previewLinks';
+    const play=document.createElement('a');play.href='/preview/'+v.id;play.target='_blank';play.rel='noopener';play.textContent='Play ↗';
+    const copy=document.createElement('button');copy.type='button';copy.textContent='Copy link';
+    const link=document.createElement('input');link.readOnly=true;link.hidden=true;link.setAttribute('aria-label','Link chơi');
+    link.value=play.href;
+    if(['localhost','127.0.0.1','[::1]'].includes(location.hostname)){
+        const {origin}=await fetch('/api/share-origin').then(r=>r.json()).catch(()=>({}));
+        if(origin)link.value=new URL(play.pathname,origin).href;
+    }
+    const note=document.createElement('small');note.textContent='Link dùng bản đã lưu gần nhất.';
+    copy.onclick=async()=>{
+        try{
+            if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(link.value);
+            else{
+                link.hidden=false;link.focus();link.select();
+                if(!document.execCommand('copy'))throw Error();
+            }
+            link.hidden=true;note.textContent='Đã sao chép link chơi.';
+        }catch{
+            link.hidden=false;link.focus();link.select();note.textContent='Chọn sao chép để lấy link chơi.';
+        }
+    };
+    sharing.append(play,copy,link,note);
     const sections=document.createElement('h3');sections.textContent='Sections';sections.style.marginTop='30px';
     const filter=document.createElement('input');filter.type='search';filter.placeholder='Search settings';
     filter.oninput=()=>{for(const el of controls.values())el.parentElement.hidden=!el.parentElement.textContent.toLowerCase().includes(filter.value.toLowerCase());};
     const section=document.createElement('button');section.type='button';section.textContent='Game Settings';section.onclick=()=>right.scrollIntoView({block:'nearest'});
-    left.append(sidebarTitle,choose,nameLabel,intro,download,sections,filter,section,$('#status'));
+    left.append(sidebarTitle,choose,nameLabel,intro,sharing,download,sections,filter,section,$('#status'));
     const middle=$('.preview');const right=document.createElement('section');right.className='editorFields';
     const h=document.createElement('h3');h.textContent='Game Settings';right.append(h,$('#fields'),$('#rotationTools'),$('#defaults'));
     document.querySelector('body>header').replaceWith(bar);main.className='editorGrid';main.replaceChildren(left,middle,right);

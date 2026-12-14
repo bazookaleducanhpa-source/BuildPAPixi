@@ -1,0 +1,19 @@
+﻿<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Build &amp; upload</title>
+<style>*{box-sizing:border-box}body{margin:0;background:#28292d;color:#eee;font:14px "Segoe UI",sans-serif;padding:24px}header,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}h1{font-size:21px;margin:0}label{display:grid;gap:5px;margin:15px 0}input,select,button{background:#37393f;color:inherit;border:1px solid #646872;border-radius:4px;padding:8px;font:inherit}button{cursor:pointer}footer{justify-content:flex-end}button[type=submit]{background:#426487}output{display:block;margin:12px 0}a{color:#aed3ff}[hidden]{display:none}</style></head><body>
+<header><h1>Build &amp; upload</h1><button id="close" aria-label="Close">×</button></header>
+<form><label>Available Applications<select id="app" required></select></label><label>Available Concepts<select id="concept"></select></label><label id="newRow">Concept Name<input maxlength="140" id="newName"></label><label>Build / Creative Name<input required maxlength="140" id="name"></label><output id="status" aria-live="polite"></output><footer><button type="button" id="refresh">Refresh apps</button><button type="submit" id="upload">Build &amp; upload</button></footer></form><script>
+const get=id=>document.getElementById(id);
+const peer=document.referrer && new URL(document.referrer);
+const local=peer && ['localhost','127.0.0.1','[::1]'].includes(peer.hostname);
+let concepts=[],file,busy=false;
+async function api(route,body){const r=await fetch('/api/'+route,body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const v=await r.json();if(!r.ok)throw Error(v.error||r.statusText);return v;}
+function list(){get('concept').replaceChildren(...concepts.filter(c=>c.app===get('app').value).map(c=>new Option(c.name,c.id)),new Option('< New Concept >',''));showNew();}
+function showNew(){get('newRow').hidden=!!get('concept').value;get('newName').required=!get('concept').value;}
+async function refresh(){try{const db=await api('library');concepts=Object.values(db.concepts);get('app').replaceChildren(...Object.values(db.apps).map(a=>new Option(a.name,a.id)));list();}catch(e){get('status').textContent=e.message;}}
+get('refresh').onclick=refresh;get('app').onchange=list;get('concept').onchange=showNew;
+get('close').onclick=()=>{if(local)parent.postMessage('studio-close',peer.origin);};
+window.addEventListener('message',e=>{if(local && e.origin===peer.origin && e.source===parent && e.data?.type==='studio-file'){file=e.data;get('name').value=file.name.replace(/\.html?$/i,'');}});
+document.querySelector('form').onsubmit=async e=>{e.preventDefault();if(busy)return;if(!file){get('status').textContent='Open this panel from the playable preview.';return;}busy=true;get('upload').disabled=true;
+try{const source=await api('import',{name:file.name,data:file.data});const dest=get('concept').value||(await api('library',{action:'concept',app:get('app').value,name:get('newName').value})).id;await api('library',{action:'version',concept:dest,name:get('name').value,source:source.id});const link=document.createElement('a');link.href='/#concept/'+dest;link.target='_blank';link.rel='noopener';link.textContent='Open Creative Library';get('status').replaceChildren('Uploaded. ',link);}catch(err){get('status').textContent=err.message;}finally{busy=false;get('upload').disabled=false;}};
+refresh();if(local)parent.postMessage('studio-ready',peer.origin);
+</script></body></html>

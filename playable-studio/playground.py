@@ -1,3 +1,4 @@
+import os
 import base64
 import io
 import json
@@ -10,7 +11,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT.parent / "pixi-scene"
-UPLOADS = ROOT / "uploads"
+DATA = Path(os.environ.get("STUDIO_DATA_DIR", ROOT))
+DATA.mkdir(parents=True, exist_ok=True)
+UPLOADS = DATA / "uploads"
 MAX_BYTES = 32 * 1024 * 1024
 FIELDS = re.compile(r'<script\b(?=[^>]*\bid=["\']playground-fields["\'])[^>]*>(.*?)</script>', re.I | re.S)
 
@@ -110,6 +113,10 @@ def level_data(n):
 
 
 def configure(html,meta,settings):
+    if '<title>Sand Bucket · PixiJS</title>' in html and 'window.embeddedArt=' in html and 'window.sandAudioFiles=' not in html:
+        # Older standalone Sand Bucket builds predate the Unity audio port.
+        scripts = ''.join('<script>'+(PROJECT/'public'/name).read_text(encoding='utf8')+'</script>' for name in ('sand-audio-data.js','sand-audio.js'))
+        html = html.replace('</head>', scripts+'</head>', 1)
     values={f["key"]:validate(f,settings.get(f["key"],f["default"])) for f in meta["fields"]}
     encode=lambda data:json.dumps(data,separators=(",",":")).replace("<","\\u003c")
     script="window.playgroundValues="+encode(values)+";"

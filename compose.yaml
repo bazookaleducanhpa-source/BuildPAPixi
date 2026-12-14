@@ -1,0 +1,12 @@
+services:
+  studio:
+    build: .
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-8011}:8011"
+    environment:
+      STUDIO_PUBLIC_ORIGIN: "${STUDIO_PUBLIC_ORIGIN:-http://127.0.0.1:${STUDIO_PORT:-8011}}"
+    volumes:
+      - studio-data:/data
+    restart: unless-stopped
+volumes:
+  studio-data:
