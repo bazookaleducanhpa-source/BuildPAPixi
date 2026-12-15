@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đăng nhập · Playable Studio</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:#eff4fc;color:#172644;font:15px system-ui,sans-serif}
+form{width:min(400px,92vw);background:white;border:1px solid #dbe4f4;border-radius:18px;padding:32px;box-shadow:0 14px 40px #18376d10}
+strong{color:#335cd6}h1{margin:18px 0;font-size:26px}
+label{display:block;margin:16px 0;font-weight:500}
+input:not([type=checkbox]),button{width:100%;font:inherit;padding:12px;border-radius:9px;border:1px solid #cbd5e5;margin-top:6px}
+button{background:#315ad7;color:white;border:none;font-weight:600;cursor:pointer}
+input{accent-color:#315ad7}p{color:#ab223c}p:empty{display:none}
+</style>
+</head>
+<body>
+<form action="/login" method="post">
+<strong>▶ Playable Studio</strong>
+<h1>Đăng nhập</h1>
+<label>Tài khoản<input name="username" autocomplete="username" required value="studio"></label>
+<label>Mật khẩu<input name="password" type="password" autocomplete="current-password" required autofocus></label>
+<label><input type="checkbox" name="remember" checked> Ghi nhớ đăng nhập trong 30 ngày</label>
+<p role="alert"><!--error--></p>
+<button>Đăng nhập</button>
+</form>
+</body>
+</html>

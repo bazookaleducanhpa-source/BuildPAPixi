@@ -146,7 +146,7 @@ def prepare(key, build):
     with LOCK:
         db=read()
         variant,version,_,app=context(db,key)
-        signature=hashlib.sha256(json.dumps(["network-adapters-v6",version["source"],variant["values"],variant["name"],app["ios"],app["android"]],sort_keys=True).encode()).hexdigest()
+        signature=hashlib.sha256(json.dumps(["network-adapters-v7" if version["source"] in pg.PERFORMANCE_SOURCES else "network-adapters-v6",version["source"],variant["values"],variant["name"],app["ios"],app["android"]],sort_keys=True).encode()).hexdigest()
         cache=db["packages"].get(key,{})
         if cache.get("signature")==signature: return cache["rows"]
         html,meta=pg.source(version["source"])

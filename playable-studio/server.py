@@ -1,5 +1,9 @@
 import base64
 import hmac
+import secrets
+import time
+from http.cookies import SimpleCookie, CookieError
+from urllib.parse import parse_qs
 import audio_export
 import playground as pg
 import library
@@ -190,22 +194,70 @@ e.preventDefault();e.stopImmediatePropagation();window.playableInstall();},true)
 
 
 class Handler(BaseHTTPRequestHandler):
+    def signed_session(self, token):
+        return hmac.digest(PASSWORD.encode(), ("studio-v1:"+token).encode(), "sha256").hex()
+
+    def session_valid(self):
+        try:
+            cookies=SimpleCookie(self.headers.get("Cookie", ""))
+            expires, nonce, signature=cookies["studio_session"].value.split(".")
+            return (int(expires)>time.time() and
+                    hmac.compare_digest(signature,self.signed_session(expires+"."+nonce)))
+        except (CookieError, KeyError, ValueError, TypeError):
+            return False
+
+    def login_page(self, failed=False):
+        page=(ROOT/"login.html").read_bytes()
+        if failed:
+            page=page.replace(b"<!--error-->", "Sai tài khoản hoặc mật khẩu.".encode())
+        self.send(page,"text/html; charset=utf-8",401 if failed else 200)
+
+    def session_action(self):
+        origin=ORIGIN.rstrip("/")
+        if self.headers.get("Origin")!=origin or self.headers.get("Host")!=urlsplit(origin).netloc:
+            return self.send_error(403)
+        cookie="studio_session=; Max-Age=0"
+        if self.path=="/login":
+            try:
+                length=int(self.headers.get("Content-Length","0"))
+                if not 0<length<=4096:
+                    return self.send_error(400)
+                params=parse_qs(self.rfile.read(length).decode(),max_num_fields=5)
+            except ValueError:
+                return self.send_error(400)
+            if params.get("username")!=["studio"] or not hmac.compare_digest(
+                    params.get("password",[""])[0].encode(), PASSWORD.encode()):
+                return self.login_page(True)
+            remember=params.get("remember")==["on"]
+            lifetime=2592000 if remember else 43200
+            token=f"{int(time.time())+lifetime}.{secrets.token_hex(16)}"
+            cookie=f"studio_session={token}.{self.signed_session(token)}"
+            if remember:
+                cookie+=f"; Max-Age={lifetime}"
+        self.send_response(303)
+        secure="; Secure" if origin.startswith("https://") else ""
+        self.send_header("Set-Cookie", cookie+"; Path=/; HttpOnly; SameSite=Lax"+secure)
+        self.send_header("Cache-Control","no-store")
+        self.send_header("Location","/")
+        self.end_headers()
+
     def authorized(self):
-        if not PASSWORD:
+        if not PASSWORD or self.session_valid():
             return True
         expected = b"Basic " + base64.b64encode(("studio:" + PASSWORD).encode())
         if hmac.compare_digest(self.headers.get("Authorization", "").encode(), expected):
             return True
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="Playable Studio", charset="UTF-8"')
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
+        if self.command=="GET" and "text/html" in self.headers.get("Accept",""):
+            self.login_page()
+        else:
+            self.reply({"error":"Sign in to Playable Studio."},401)
         return False
 
     def send(self, data, mime, code=200, attachment=None):
         self.send_response(code)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("X-Frame-Options","SAMEORIGIN")
         self.send_header("Cache-Control", "no-store")
         if attachment:
             self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
@@ -254,7 +306,7 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
         if path == "/api/sources":
             _,meta=pg.source("workspace")
             sources=[dict(id="workspace",**meta)]
-            sources.extend(dict(id=p.parent.name,**json.loads(p.read_text())) for p in pg.UPLOADS.glob("*/meta.json"))
+            sources.extend(dict(id=p.parent.name,**pg.metadata(p.parent.name)) for p in pg.UPLOADS.glob("*/meta.json"))
             return self.reply(sources)
         if path == "/api/builds":
             rows = [json.loads(p.read_text()) for p in OUTPUT.glob("*/record.json")]
@@ -279,10 +331,15 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
                  "/preview": PROJECT/"dist/sand-bucket.html", "/logo.png": PROJECT/"public/art/SandBucketTitle.png"}
         file = files.get(path)
         if file and file.is_file():
+            if path=="/" and PASSWORD:
+                form=b'<form action="/logout" method="post"><button>Sign out</button></form>'
+                return self.send(file.read_bytes().replace(b"<b>Local workspace</b>",b"<b>Cloud</b>").replace(b"</header>",form+b"</header>"),"text/html")
             return self.send(file.read_bytes(), mimetypes.guess_type(file.name)[0] or "application/octet-stream")
         self.send_error(404)
 
     def do_POST(self):
+        if PASSWORD and self.path in ("/login","/logout"):
+            return self.session_action()
         if not self.authorized():
             return
         origin = ORIGIN.rstrip("/")

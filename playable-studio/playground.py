@@ -19,6 +19,27 @@ MAX_BYTES = 32 * 1024 * 1024
 FIELDS = re.compile(r'<script\b(?=[^>]*\bid=["\']playground-fields["\'])[^>]*>(.*?)</script>', re.I | re.S)
 
 
+# Existing Studio snapshots predate the quality selector. Keep their bytes immutable.
+PERFORMANCE_SOURCES = {
+    "65825cf93f6a459db3bc14a44512a0fe", "125df852e77c4d6f8c0100d82b6a8900",
+    "489e99090a394926952b3b49cc54f024", "64638c4110bb49afa8ae708c318779ce",
+}
+RENDER_OPTIONS = {
+    "High": "antialias:!0,resolution:Math.min(devicePixelRatio,2)",
+    "Balanced": "antialias:!1,resolution:Math.min(devicePixelRatio,1.5)",
+    "Performance": "antialias:!1,resolution:Math.min(devicePixelRatio,1)",
+}
+
+
+def metadata(key):
+    meta=json.loads((UPLOADS/key/"meta.json").read_text(encoding="utf8"))
+    if key in PERFORMANCE_SOURCES:
+        meta["studioRenderer"]="pixi-v1"
+        meta["fields"].insert(0, dict(key="studioQuality", label="Render quality",
+            type="select", options=list(RENDER_OPTIONS), default="Performance"))
+    return meta
+
+
 def catalog(html, name):
     tag = FIELDS.search(html)
     meta = json.loads(tag[1]) if tag else {}
@@ -93,7 +114,7 @@ def source(key):
     if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{32}",key):
         raise ValueError("Source không hợp lệ.")
     folder=UPLOADS/key
-    return cloud.cached(folder/"source.html").read_text(encoding="utf8"),json.loads((folder/"meta.json").read_text())
+    return cloud.cached(folder/"source.html").read_text(encoding="utf8"),metadata(key)
 
 
 def level_data(n):
@@ -122,6 +143,12 @@ def configure(html,meta,settings):
         scripts = ''.join('<script>'+(PROJECT/'public'/name).read_text(encoding='utf8')+'</script>' for name in ('sand-audio-data.js','sand-audio.js'))
         html = html.replace('</head>', scripts+'</head>', 1)
     values={f["key"]:validate(f,settings.get(f["key"],f["default"])) for f in meta["fields"]}
+    if meta.get("studioRenderer")=="pixi-v1":
+        quality=values.pop("studioQuality")
+        original=RENDER_OPTIONS["High"]
+        if html.count(original)!=1:
+            raise ValueError("Unexpected PixiJS renderer configuration")
+        html=html.replace(original, RENDER_OPTIONS[quality], 1)
     encode=lambda data:json.dumps(data,separators=(",",":")).replace("<","\\u003c")
     script="window.playgroundValues="+encode(values)+";"
     if meta.get("levelPack")=="sand-bucket-v1" and "level" in values:
