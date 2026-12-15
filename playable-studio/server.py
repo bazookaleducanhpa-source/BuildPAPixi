@@ -342,6 +342,7 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
                 return self.send(pg.cloud.cached(folder/name).read_bytes(), "application/octet-stream", attachment=name)
         files = {"/golive": ROOT/"golive.html", "/": ROOT/"library.html", "/editor": ROOT/"index.html", "/library.js": ROOT/"library.js", "/library.css": ROOT/"library.css", "/studio.js": ROOT/"studio.js", "/studio.css": ROOT/"studio.css",
                  "/preview": PROJECT/"dist/sand-bucket.html", "/logo.png": PROJECT/"public/art/SandBucketTitle.png"}
+        files["/monitor.js"] = ROOT/"monitor.js"
         file = files.get(path)
         if file and file.is_file():
             if path=="/" and PASSWORD:

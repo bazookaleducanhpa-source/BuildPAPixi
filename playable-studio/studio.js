@@ -1,3 +1,4 @@
+import {monitorPreview, mountPerformance} from './monitor.js';
 const $=s=>document.querySelector(s);
 const networks={pangle:'TikTok / Pangle',google:'Google Ads',mintegral:'Mintegral',unity:'Unity Ads',applovin:'AppLovin',web:'Web offline'};
 const mb=n=>(n/1e6).toFixed(3)+' MB';
@@ -122,11 +123,12 @@ async function preview(version){
         if(version!==previewVersion)return;
         const frame=$('iframe');frame.onload=()=>{if(version===previewVersion)$('#previewStatus').textContent=(replay?networks[replay.network]+' · SDK mô phỏng · ':'Preview · ')+frame.style.width+' × '+frame.style.height;};
         clearRotation();resetChecks();
+        const monitored=monitorPreview(html,version,replay);
         if(!$('#rotationTools').hidden){
             // crypto.randomUUID is unavailable on HTTP LAN origins.
             rotationSession=Array.from(crypto.getRandomValues(new Uint8Array(16)), n=>n.toString(16).padStart(2,'0')).join('');
-            frame.srcdoc=html.replace(/<head\b[^>]*>/i,m=>m+'<script>window.studioRotationSession='+JSON.stringify(rotationSession)+'</script>');
-        }else frame.srcdoc=html;
+            frame.srcdoc=monitored.replace(/<head\b[^>]*>/i,m=>m+'<script>window.studioRotationSession='+JSON.stringify(rotationSession)+'</script>');
+        }else frame.srcdoc=monitored;
     }catch(e){if(version===previewVersion)$('#previewStatus').textContent=e.message;}
 }
 function resize(){
@@ -253,12 +255,14 @@ async function openCreative(){
     const sections=document.createElement('h3');sections.textContent='Sections';sections.style.marginTop='30px';
     const filter=document.createElement('input');filter.type='search';filter.placeholder='Search settings';
     filter.oninput=()=>{for(const el of controls.values())el.parentElement.hidden=!el.parentElement.textContent.toLowerCase().includes(filter.value.toLowerCase());};
-    const section=document.createElement('button');section.type='button';section.textContent='Game Settings';section.onclick=()=>right.scrollIntoView({block:'nearest'});
+    const section=document.createElement('button');section.type='button';section.textContent='Game Settings';
     left.append(sidebarTitle,choose,nameLabel,intro,sharing,download,sections,filter,section,$('#status'));
     const middle=$('.preview');const right=document.createElement('section');right.className='editorFields';
     const h=document.createElement('h3');h.textContent='Game Settings';right.append(h,$('#fields'),$('#rotationTools'),$('#defaults'));
     document.querySelector('body>header').replaceWith(bar);main.className='editorGrid';main.replaceChildren(left,middle,right);
     document.body.className='creativeEditor';
+    mountPerformance(right);
+    section.onclick=()=>{right.querySelector('#settingsTab').click();right.scrollIntoView({block:'nearest'});};
     let revision=v.revision;
     save.onclick=async()=>{
         save.disabled=true;
