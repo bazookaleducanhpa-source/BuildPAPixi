@@ -429,4 +429,5 @@ if __name__ == "__main__":
         if not ORIGIN.startswith("https://"):
             sys.exit("Configure a public domain or set STUDIO_PUBLIC_ORIGIN to the HTTPS URL.")
         pg.cloud.restore()
+        threading.Thread(target=library.check_queue_previews,daemon=True).start()
     ThreadingHTTPServer((os.environ.get("STUDIO_BIND", "127.0.0.1"), PORT), Handler).serve_forever()

@@ -30,6 +30,33 @@ PERFORMANCE_SOURCES = {
 BUCKET_LAYER = (ROOT/"bucket-layer.js").read_text(encoding="utf8")
 
 
+def front_row_only(html, key):
+    # Frozen Pixi builds use two minifier layouts. Keep lower hit areas disabled
+    # and re-enable each front slot only when its vertical slide finishes.
+    if key == "64638c4110bb49afa8ae708c318779ce":
+        target, row, bucket = "AQ.children[e*$B+Q]", "Q", "A"
+        guard, index = "!dB[B][A]", "A"
+        pos = "r"
+    else:
+        target, guard = {
+            "65825cf93f6a459db3bc14a44512a0fe": ("Zi.children[r*Hi+s]", "!Or[i][t]"),
+            "125df852e77c4d6f8c0100d82b6a8900": ("_i.children[r*Xi+s]", "!Pr[i][t]"),
+            "489e99090a394926952b3b49cc54f024": ("Xi.children[r*Hi+s]", "!Br[i][t]"),
+        }[key]
+        row, bucket, index, pos = "s", "t", "t", "a"
+    changes = [
+        (target+".y="+pos, f'{target}.eventMode={row}===0&&!({bucket}.shift?.age<.25)?"static":"none"'),
+        (guard+"||", f"{index}!==0||{guard}||{guard[1:]}.shift?.age<.25||"),
+    ]
+    if key == "489e99090a394926952b3b49cc54f024":
+        changes.append(("||le.innerColors.has(Br[i][t].c)&&Qe.some(u=>u.outer)", ""))
+    for old, new in changes:
+        if html.count(old)!=1:
+            raise ValueError("Unexpected PixiJS queue layout")
+        html=html.replace(old,new,1)
+    return html
+
+
 def sharpen_queue(html,key):
     app,queue,guide,ended=PERFORMANCE_SOURCES[key]
     ready='window.dispatchEvent(new Event("playable-ready"))'
@@ -176,6 +203,7 @@ def configure(html,meta,settings):
             and "Vc={music:Fc,sand:mc,tap:Uc,dock:yc,clear:xc}" in html):
         html=re.sub(r'Fc="data:audio/mpeg;base64,[A-Za-z0-9+/=]+"','Fc=""',html,count=1)
     if meta.get("studioRenderer")=="pixi-v1":
+        html=front_row_only(html,meta["snapshot"])
         quality=values.pop("studioQuality")
         original=RENDER_OPTIONS["High"]
         if html.count(original)!=1:

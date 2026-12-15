@@ -61,6 +61,24 @@ def read():
         return db
 
 
+def check_queue_previews():
+    """Check restored settings against the frozen builds without changing saved creatives."""
+    db=read()
+    for source in pg.PERFORMANCE_SOURCES:
+        variants=[v for v in db["variants"].values()
+                  if db["versions"][v["version"]]["source"]==source]
+        checked=0
+        try:
+            if variants:
+                html,meta=pg.source(source)
+                for variant in variants:
+                    pg.configure(html,meta,variant["values"])
+                    checked+=1
+        except (ValueError, KeyError, OSError, RuntimeError) as error:
+            print("Queue preview check failed",source[:4],type(error).__name__)
+        print(f"Queue previews {source[:4]}: {checked}/{len(variants)} ready")
+
+
 def context(db, key):
     variant=db["variants"][key]
     version=db["versions"][variant["version"]]
@@ -146,9 +164,7 @@ def prepare(key, build):
     with LOCK:
         db=read()
         variant,version,_,app=context(db,key)
-        adapter="network-adapters-v9" if version["source"] in pg.PERFORMANCE_SOURCES else "network-adapters-v6"
-        if version["source"]=="64638c4110bb49afa8ae708c318779ce":
-            adapter="network-adapters-v10"
+        adapter="network-adapters-v11" if version["source"] in pg.PERFORMANCE_SOURCES else "network-adapters-v6"
         signature=hashlib.sha256(json.dumps([adapter,version["source"],variant["values"],variant["name"],app["ios"],app["android"]],sort_keys=True).encode()).hexdigest()
         cache=db["packages"].get(key,{})
         if cache.get("signature")==signature: return cache["rows"]
