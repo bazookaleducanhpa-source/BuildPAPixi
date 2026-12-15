@@ -26,7 +26,10 @@
 .monitorTools button b{color:#6241c5;margin-left:4px;font-variant-numeric:tabular-nums}
 #eventToggle:before,.metric i,[data-event] i{content:"";display:inline-block;border-radius:50%;width:8px;height:8px;background:#20b58a;margin-right:7px}
 #eventList,#eventNotice{position:absolute;top:calc(100% + 6px);left:0;min-width:182px;border:1px solid #e4e3f1;background:white;color:#262641;box-shadow:0 6px 18px #17184422;border-radius:10px;padding:5px;font-size:13px}
-#eventNotice{pointer-events:none;padding:11px 14px;border-left:4px solid #20b58a}
+#eventNotice{pointer-events:none;padding:0;overflow:hidden}
+#eventNotice>div{padding:10px 14px;border-left:4px solid #20b58a;font-weight:600}
+#eventNotice #endNotice{border-color:#f5bc48;background:#fff9eb}
+[data-event=end].recent{background:#fff9eb}
 [data-event]{display:flex;align-items:center;padding:9px;border-radius:6px}
 [data-event] b,.metric b{margin-left:auto;font-variant-numeric:tabular-nums}
 [data-event=end] i,.bandsKey .metric:nth-child(2) i{background:#f5bc48}

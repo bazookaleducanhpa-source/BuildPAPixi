@@ -394,7 +394,7 @@ window.addEventListener('playable-end',()=>{ended=true;eventReport('end')});
 const previewClick=()=>eventReport(ended?'endCTA':'earlyCTA');
 window.mraid={getState:()=>'default',isViewable:()=>true,addEventListener:()=>{},open:previewClick};
 window.install=window.openAppStore=previewClick;window.ExitApi={exit:previewClick};
-window.gameReady=()=>window.gameStart?.();window.gameEnd=()=>{ended=true;eventReport('gameEnd')};</script>"""
+window.gameReady=()=>window.gameStart?.();window.gameEnd=()=>{ended=true;eventReport('gameEnd');window.dispatchEvent(new Event('studio-native-end'))};</script>"""
                 html=re.sub(r"(<head\b[^>]*>)",lambda m:m[1]+mock,html,count=1,flags=re.I)
                 return self.reply({"html":html})
             if self.path=="/api/import":

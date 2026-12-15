@@ -11,8 +11,10 @@ function observeGame(session,networkReplay){
         queueMicrotask(()=>{if(pending){pending--;send('end')}});
     });
     window.gameEnded=()=>{if(pending)pending--;send('end')};
+    // Mintegral forwards playable-end to gameEnd in the same dispatch.
+    addEventListener('studio-native-end',()=>{if(!pending)send('end')});
     if(!networkReplay){
-        const install=()=>send('cta');
+        const install=()=>send('install');
         window.gameEnd=window.gameEnded;
         window.install=window.playableInstall=window.openAppStore=install;
         window.mraid={open:install,isViewable:()=>true,getState:()=>'default',addEventListener(){}};
@@ -76,13 +78,13 @@ function observeGame(session,networkReplay){
 
 const $=s=>document.querySelector(s);
 const head=$('.preview-head');
-const labels={cta:'Click on CTA',end:'End of game',first:'First interaction',impression:'Impression'};
+const labels={install:'Install',end:'Game End',first:'First interaction',impression:'Impression'};
 const panel=document.createElement('div');
 panel.className='monitorTools';
 panel.innerHTML=`<button type="button" id="eventToggle" aria-expanded="false" aria-controls="eventList">Events <b>0</b></button>
 <button type="button" id="perfToggle" aria-controls="performancePanel" aria-expanded="false">Performance <b>— FPS</b></button>
 <div id="eventList" hidden>${Object.entries(labels).map(([id,label])=>`<div data-event="${id}"><i></i>${label}<b>0</b></div>`).join('')}</div>
-<div id="eventNotice" role="status" hidden></div>`;
+<div id="eventNotice" role="status" hidden><div id="installNotice" hidden></div><div id="endNotice" hidden></div></div>`;
 head.insertBefore(panel,$('#reload'));
 const perf=document.createElement('section');
 perf.id='performancePanel';
@@ -103,7 +105,8 @@ perf.innerHTML=`<h3>Playable Performance</h3>
 <div class="metric">JS heap <b id="heap"></b></div>
 <small>FPS theo nhịp khung hình của trình duyệt. Thống kê mỗi giây. JS heap có thể gồm cả Editor. Dấu — khi không có dữ liệu.</small>`;
 head.after(perf);
-let settings,session,counts,total,timer,history=[];
+let settings,session,counts,total,history=[];
+const timers=new Map();
 function showPerf(open){
     perf.hidden=!open;
     $('#perfToggle').setAttribute('aria-expanded',String(open));
@@ -129,7 +132,7 @@ $('#perfToggle').onclick=()=>showPerf(perf.hidden);
 function showEvents(open){
     $('#eventList').hidden=!open;
     $('#eventToggle').setAttribute('aria-expanded',String(open));
-    if(open)$('#eventNotice').hidden=true;
+    $('#eventNotice').hidden=open||!timers.size;
 }
 $('#eventToggle').onclick=()=>showEvents($('#eventList').hidden);
 document.addEventListener('pointerdown',e=>{if(!panel.contains(e.target))showEvents(false)});
@@ -139,16 +142,19 @@ function record(kind){
     const row=$('[data-event="'+kind+'"]');
     row.querySelector('b').textContent=++counts[kind];
     $('#eventToggle b').textContent=++total;
-    if(kind!=='cta'&&kind!=='end')return;
+    if(kind!=='install'&&kind!=='end')return;
     row.classList.add('recent');
-    clearTimeout(timer);
-    const notice=$('#eventNotice');
+    clearTimeout(timers.get(kind));
+    const notice=$('#'+kind+'Notice');
     notice.textContent=labels[kind]+' · '+counts[kind];
-    notice.hidden=!$('#eventList').hidden;
-    timer=setTimeout(()=>{
+    notice.hidden=false;
+    $('#eventNotice').hidden=!$('#eventList').hidden;
+    timers.set(kind,setTimeout(()=>{
         notice.hidden=true;
-        panel.querySelectorAll('.recent').forEach(el=>el.classList.remove('recent'));
-    },1800);
+        timers.delete(kind);
+        row.classList.remove('recent');
+        if(!timers.size)$('#eventNotice').hidden=true;
+    },2200));
 }
 function plot(s){
     if(!Array.isArray(s?.bins)||s.bins.length!==3||![s.fps,s.avg,s.worst,s.frames,...s.bins].every(Number.isFinite)||s.frames<=0)return;
@@ -170,14 +176,16 @@ function plot(s){
 window.addEventListener('message',e=>{
     if(e.source!==$('iframe').contentWindow||!counts)return;
     const data=e.data;
-    if(data?.type==='studio-sdk-check'&&['endCTA','earlyCTA'].includes(data.kind))record('cta');
+    if(data?.type==='studio-sdk-check'&&['endCTA','earlyCTA'].includes(data.kind))record('install');
     if(data?.type!=='studio-monitor'||data.session!==session)return;
     if(data.kind==='sample')plot(data.sample);
     else if(typeof data.kind==='string')record(data.kind);
 });
 export function monitorPreview(html,version,replay){
     session=version;total=0;history=[];counts={};
-    clearTimeout(timer);
+    for(const timer of timers.values())clearTimeout(timer);
+    timers.clear();
+    $('#installNotice').hidden=$('#endNotice').hidden=true;
     $('#eventNotice').hidden=true;
     $('#eventToggle b').textContent='0';
     for(const kind of Object.keys(labels)){

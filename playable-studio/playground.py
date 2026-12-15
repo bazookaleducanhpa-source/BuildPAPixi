@@ -22,11 +22,12 @@ FIELDS = re.compile(r'<script\b(?=[^>]*\bid=["\']playground-fields["\'])[^>]*>(.
 # Existing Studio snapshots predate the quality selector. Keep their bytes immutable.
 # Pixi application, queue map, tutorial overlay and end flag in each frozen bundle.
 PERFORMANCE_SOURCES = {
-    "65825cf93f6a459db3bc14a44512a0fe": ("Nt","pi","Je","je"),
-    "125df852e77c4d6f8c0100d82b6a8900": ("Gt","gi","Ze","He"),
-    "489e99090a394926952b3b49cc54f024": ("Yt","yi","_e","Ze"),
-    "64638c4110bb49afa8ae708c318779ce": ("YA","hB","Zt","qt"),
+    "65825cf93f6a459db3bc14a44512a0fe": ("Nt","pi","Je","je","vh"),
+    "125df852e77c4d6f8c0100d82b6a8900": ("Gt","gi","Ze","He","Vh"),
+    "489e99090a394926952b3b49cc54f024": ("Yt","yi","_e","Ze","Mh"),
+    "64638c4110bb49afa8ae708c318779ce": ("YA","hB","Zt","qt","Ms"),
 }
+PERCENTAGES = (PROJECT/"percentages.js").read_text(encoding="utf8").removeprefix("export ")
 BUCKET_LAYER = (ROOT/"bucket-layer.js").read_text(encoding="utf8")
 
 
@@ -59,13 +60,15 @@ def front_row_only(html, key):
     return html
 
 
-def sharpen_queue(html,key):
-    app,queue,guide,ended=PERFORMANCE_SOURCES[key]
+def sharpen_queue(html,key,quality):
+    app,queue,guide,ended,docks=PERFORMANCE_SOURCES[key]
     ready='window.dispatchEvent(new Event("playable-ready"))'
     if html.count(ready)!=1:
         return html
-    init=f"studioBucketLayer({app},{queue},()=>{guide}.visible||{ended});"
-    return html.replace(ready,BUCKET_LAYER+"\n"+init+ready,1)
+    init=PERCENTAGES+f"\nstudioPercentages({app},{docks},()=>{guide}.visible||{ended});"
+    if quality!="High":
+        init+=BUCKET_LAYER+f"\nstudioBucketLayer({app},{queue},()=>{guide}.visible||{ended});"
+    return html.replace(ready,init+ready,1)
 RENDER_OPTIONS = {
     "High": "antialias:!0,resolution:Math.min(devicePixelRatio,2)",
     "Balanced": "antialias:!1,resolution:Math.min(devicePixelRatio,1.5)",
@@ -212,7 +215,8 @@ def configure(html,meta,settings):
             raise ValueError("Unexpected PixiJS renderer configuration")
         html=html.replace(original, RENDER_OPTIONS[quality], 1)
         if quality!="High":
-            html=sharpen_queue(optimize_depth(html),meta["snapshot"])
+            html=optimize_depth(html)
+        html=sharpen_queue(html,meta["snapshot"],quality)
     encode=lambda data:json.dumps(data,separators=(",",":")).replace("<","\\u003c")
     script="window.playgroundValues="+encode(values)+";"
     if meta.get("levelPack")=="sand-bucket-v1" and "level" in values:

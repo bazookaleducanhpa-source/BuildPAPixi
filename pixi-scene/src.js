@@ -1,4 +1,5 @@
 import { Application, Geometry, Mesh, Shader, Container, Graphics, Rectangle, Text, Sprite, Texture, Assets, BLEND_MODES } from 'pixi.js';
+import {studioPercentages} from './percentages.js';
 import { settings as cfg } from './settings.js';
 import { readLevel } from './levels.js';
 const level=readLevel(cfg.level);
@@ -287,6 +288,7 @@ function bucket(parent,x,y,b,closed=false){
     return sprite;
 }
 const dockViews=new Map();
+studioPercentages(app,dockViews,()=>guide.visible||finished);
 function createDockBucket(b,i){
     const group=new Container();
     group.position.set(dockX(i),485);board.addChild(group);
