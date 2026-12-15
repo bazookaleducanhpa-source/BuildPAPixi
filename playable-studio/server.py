@@ -301,6 +301,19 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
             return self.send(page.encode(), "text/html; charset=utf-8")
         if path == "/api/share-origin":
             return self.reply({"origin": os.environ.get("STUDIO_SHARE_ORIGIN","")})
+        editor=re.fullmatch(r"/api/editor/([a-f0-9]{32})",path)
+        if editor:
+            db=library.read()
+            try:
+                v,version,concept,app=library.context(db,editor[1])
+                source=version["source"]
+                meta=pg.source(source)[1] if source=="workspace" else pg.metadata(source)
+            except (KeyError,FileNotFoundError):
+                return self.reply({"error":"Creative not found."},404)
+            siblings=[dict(id=row["id"],name=row["name"]) for row in db["variants"].values()
+                      if row["version"]==version["id"]]
+            return self.reply(dict(creative=v,version=version,concept=concept,app={"name":app["name"]},
+                                   choices=siblings, source=dict(id=source,**meta)))
         if path == "/api/library":
             return self.reply({k:v for k,v in library.read().items() if k!="packages"})
         if path == "/api/sources":

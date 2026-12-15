@@ -10,8 +10,8 @@ const values=()=>Object.fromEntries(current.fields.map(f=>{
     const el=controls.get(f.key);
     return [f.key,f.type==='image'?el.dataset.image:f.type==='boolean'?el.checked:f.type==='number'?el.valueAsNumber:el.value];
 }));
-async function post(path,body){
-    const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function post(path,body,signal){
+    const r=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
     const result=await r.json();if(!r.ok)throw Error(result.error);return result;
 }
 function writeValues(data){
@@ -47,7 +47,8 @@ function activate(){
         controls.set(f.key,el);label.append(el);$('#fields').append(label);
     }
     if(!current.fields.length)$('#fields').textContent='File này chưa khai báo playground-fields.';
-    writeValues({});presetMenu();schedule();
+    writeValues({});presetMenu();
+    if(!creativeId)schedule();
 }
 async function listSources(selected){
     const entries=await (await fetch('/api/sources')).json();
@@ -84,15 +85,40 @@ $('#applyRotation').onclick=()=>{
     ['X','Y','Z'].forEach((axis,i)=>controls.get('rotation'+axis).value=(Math.round(angles[i]*10)/10)%360);
     schedule();
 };
+let previewRequest,previewCache;
 function schedule(){
     replay=null;clearRotation();
+    previewRequest?.abort();
     const version=++previewVersion;clearTimeout(debounce);
-    debounce=setTimeout(()=>preview(version),280);
+    debounce=setTimeout(()=>preview(version),current.studioRenderer?150:280);
+}
+async function previewHTML(signal){
+    if(replay)return (await post('replay',{id:replay.id},signal)).html;
+    const settings=values();
+    const key=current.studioRenderer==='pixi-v1'&&!current.levelPack
+        ? current.id+':'+settings.studioQuality : null;
+    if(key && previewCache?.key===key){
+        for(const el of controls.values())if(!el.checkValidity())throw Error(el.validationMessage);
+        delete settings.studioQuality;
+        const encoded=JSON.stringify(settings).replaceAll('<','\\u003c');
+        return previewCache.before+encoded+previewCache.after;
+    }
+    const {html}=await post('preview',{source:current.id,values:settings},signal);
+    if(key && !signal.aborted){
+        // Only these immutable bundles read settings solely from playgroundValues.
+        const prefix='<script id="studio-settings">window.playgroundValues=';
+        const index=html.indexOf(prefix), start=index+prefix.length;
+        const end=html.indexOf(';</script>',start);
+        if(index>=0 && end>start)previewCache={key,before:html.slice(0,start),after:html.slice(end)};
+    }
+    return html;
 }
 async function preview(version){
+    previewRequest?.abort();
+    previewRequest=new AbortController();
     try{
         $('#previewStatus').textContent='Đang cập nhật preview…';
-        const {html}=replay?await post('replay',{id:replay.id}):await post('preview',{source:current.id,values:values()});
+        const html=await previewHTML(previewRequest.signal);
         if(version!==previewVersion)return;
         const frame=$('iframe');frame.onload=()=>{if(version===previewVersion)$('#previewStatus').textContent=(replay?networks[replay.network]+' · SDK mô phỏng · ':'Preview · ')+frame.style.width+' × '+frame.style.height;};
         clearRotation();resetChecks();
@@ -171,16 +197,12 @@ $('form').onsubmit=async e=>{
 };
 const creativeId=new URLSearchParams(location.search).get('creative');
 async function openCreative(){
-    const [db,entries]=await Promise.all(['/api/library','/api/sources'].map(async path=>{
-        const response=await fetch(path);
-        if(!response.ok)throw Error('Không tải được dữ liệu. Vui lòng tải lại trang.');
-        return response.json();
-    }));
-    const v=db.variants[creativeId];
-    if(!v)throw Error('Creative not found.');
-    const version=db.versions[v.version],concept=db.concepts[version.concept],app=db.apps[concept.app];
-    if(!entries.some(s=>s.id===version.source))throw Error('Không tìm thấy nguồn của Creative.');
-    selectSource(entries,version.source);
+    if(!/^[a-f0-9]{32}$/.test(creativeId))throw Error('Creative not found.');
+    const response=await fetch('/api/editor/'+creativeId);
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||'Không tải được dữ liệu.');
+    const {creative:v,version,concept,app,source,choices}=data;
+    selectSource([source],version.source);
     writeValues(v.values);$('#variant').value=v.name;
     const main=$('main');
     const bar=document.createElement('header');bar.className='editorBar';
@@ -201,7 +223,7 @@ async function openCreative(){
     };
     sidebarTitle.append(caption,add);
     const choose=document.createElement('select');choose.setAttribute('aria-label','Select creative');
-    Object.values(db.variants).filter(x=>x.version===version.id).forEach(x=>choose.add(opt(x.name,x.id)));choose.value=v.id;
+    choices.forEach(x=>choose.add(opt(x.name,x.id)));choose.value=v.id;
     choose.onchange=()=>location.assign('/editor?creative='+choose.value);
     const intro=document.createElement('p');intro.textContent=app.name+' / '+concept.name;
     const download=document.createElement('a');download.href='/#download/'+v.id;download.textContent='Download networks ↗';
@@ -249,7 +271,7 @@ async function openCreative(){
     };
     // Rotation controls and preview are shared with the standalone Playground.
     document.documentElement.classList.remove('openingCreative');
-    schedule();resize();
+    resize();preview(++previewVersion);
 }
 if(creativeId)openCreative().catch(e=>$('#editorLoading p').textContent=e.message);
 else Promise.all([listSources(localStorage.getItem('studio.source')),history()]).then(async()=>{

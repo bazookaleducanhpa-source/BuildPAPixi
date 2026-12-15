@@ -29,6 +29,18 @@ RENDER_OPTIONS = {
     "Balanced": "antialias:!1,resolution:Math.min(devicePixelRatio,1.5)",
     "Performance": "antialias:!1,resolution:Math.min(devicePixelRatio,1)",
 }
+DEPTH_SORT = (ROOT/"depth-sort.js").read_text(encoding="utf8")
+
+
+def optimize_depth(html):
+    # The four frozen bundles have two different minifier naming schemes.
+    for array, args in (("Q","r,i"), ("s","a,o")):
+        left,right=args.split(",")
+        original=f"return {array}.sort(({args})=>{left}.depth-{right}.depth)"
+        if html.count(original)==1:
+            return html.replace(original, f"return studioDepthSort({array})",1).replace(
+                "</head>", "<script>"+DEPTH_SORT+"</script></head>",1)
+    return html
 
 
 def metadata(key):
@@ -149,6 +161,8 @@ def configure(html,meta,settings):
         if html.count(original)!=1:
             raise ValueError("Unexpected PixiJS renderer configuration")
         html=html.replace(original, RENDER_OPTIONS[quality], 1)
+        if quality!="High":
+            html=optimize_depth(html)
     encode=lambda data:json.dumps(data,separators=(",",":")).replace("<","\\u003c")
     script="window.playgroundValues="+encode(values)+";"
     if meta.get("levelPack")=="sand-bucket-v1" and "level" in values:

@@ -1,7 +1,7 @@
 const $=s=>document.querySelector(s);
 const names={unity:'Unity Ads',applovin:'AppLovin',google:'Google Ads',mintegral:'Mintegral',pangle:'TikTok / Pangle',web:'Web offline'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let db,sources,app,concept,version,variant,route,token=0,packages=[];
+let db,app,concept,version,variant,route,token=0,packages=[];
 const all=(table)=>Object.values(db[table]);
 const children=(table,key,id)=>all(table).filter(row=>row[key]===id);
 const href=(kind,id)=>'#'+kind+'/'+id;
@@ -25,8 +25,8 @@ function context(kind,id){
 async function load(){
  const ticket=++token;closeMenu();$('#status').textContent='';
  try{
- const [lib,src]=await Promise.all([api('library'),api('sources')]);if(ticket!==token)return;
- db=lib;sources=src;
+ const lib=await api('library');if(ticket!==token)return;
+ db=lib;
  const [kind,id]=location.hash.slice(1).split('/');route=kind||'library';context(route,id);
  if(route==='version'){location.replace(href('concept',concept.id));return;}
  $('#crumb').innerHTML=[link('Creative Library','#'),app&&link(app.name,href('app',app.id)),concept&&link(concept.name,href('concept',concept.id)),variant&&esc(variant.name)].filter(Boolean).join('　›　');
@@ -74,7 +74,14 @@ function appForm(a){
  await api('library',{action:'app',id:a?.id,name:d.name,ios:d.ios,android:d.android,icon:image.size?await fileData(image):a?.icon||''});
  });
 }
-function action(which,id){
+async function action(which,id){
+ let sources;
+ if(which==='newVersion'){
+  const ticket=token;
+  try{sources=await api('sources');}
+  catch(e){$('#status').textContent=e.message;return;}
+  if(ticket!==token||$('#dialog').open)return;
+ }
  if(which==='newApp'||which==='editApp')return appForm(which==='editApp'?app:null);
  if(which==='renameConcept'){
  const c=db.concepts[id]||concept;
