@@ -381,7 +381,7 @@ columns.forEach((_,col)=>{
         const target=new Container();
         target.position.set(queueX(col),583+row*58);
         target.hitArea=new Rectangle(-29,-27,58,54);
-        target.eventMode='static';target.cursor='pointer';
+        target.eventMode='static';target.cursor='default';
         target.on('pointertap',()=>pick(col,row));
         input.addChild(target);
     }

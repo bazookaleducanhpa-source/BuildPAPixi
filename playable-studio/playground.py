@@ -45,6 +45,7 @@ def front_row_only(html, key):
         }[key]
         row, bucket, index, pos = "s", "t", "t", "a"
     changes = [
+        ('.cursor="pointer",', '.cursor="default",'),
         (target+".y="+pos, f'{target}.eventMode={row}===0&&!({bucket}.shift?.age<.25)?"static":"none"'),
         (guard+"||", f"{index}!==0||{guard}||{guard[1:]}.shift?.age<.25||"),
     ]
