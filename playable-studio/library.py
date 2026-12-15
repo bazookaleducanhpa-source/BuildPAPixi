@@ -31,6 +31,7 @@ def put(db, table, row):
 def save(db):
     tmp = FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(db, ensure_ascii=False), encoding="utf8")
+    pg.cloud.publish(None, tmp, FILE.name)
     tmp.replace(FILE)
 
 

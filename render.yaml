@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: buildpapixi
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    autoDeployTrigger: "off"
+    envVars:
+      - key: STUDIO_PASSWORD
+        generateValue: true
+      - key: SUPABASE_URL
+        sync: false
+      - key: STUDIO_STORAGE_TOKEN
+        sync: false

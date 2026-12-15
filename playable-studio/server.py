@@ -1,3 +1,5 @@
+import base64
+import hmac
 import audio_export
 import playground as pg
 import library
@@ -22,7 +24,9 @@ ROOT = Path(__file__).resolve().parent
 PROJECT = ROOT.parent / "pixi-scene"
 OUTPUT = pg.DATA / "builds"
 OUTPUT.mkdir(exist_ok=True)
-PORT = 8011
+PORT = int(os.environ.get("PORT", "8011"))
+ORIGIN = os.environ.get("STUDIO_PUBLIC_ORIGIN") or os.environ.get("RENDER_EXTERNAL_URL") or f"http://127.0.0.1:{PORT}"
+PASSWORD = os.environ.get("STUDIO_PASSWORD")
 LOCK = threading.Lock()
 PANGLE = "https://sf16-muse-va.ibytedtos.com/obj/union-fe-nc-i18n/Playable/sdk/Playable-sdk.js"
 
@@ -180,11 +184,24 @@ e.preventDefault();e.stopImmediatePropagation();window.playableInstall();},true)
                   fits=(None if network=="web" else size < 5000000 if network in ("unity","pangle") else size <= 5000000))
     pending = folder / "record.tmp"
     pending.write_text(json.dumps(record), encoding="utf8")
+    pg.cloud.publish(folder / name, pending, "record.json")
     pending.replace(folder / "record.json")
     return record
 
 
 class Handler(BaseHTTPRequestHandler):
+    def authorized(self):
+        if not PASSWORD:
+            return True
+        expected = b"Basic " + base64.b64encode(("studio:" + PASSWORD).encode())
+        if hmac.compare_digest(self.headers.get("Authorization", "").encode(), expected):
+            return True
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="Playable Studio", charset="UTF-8"')
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        return False
+
     def send(self, data, mime, code=200, attachment=None):
         self.send_response(code)
         self.send_header("Content-Type", mime)
@@ -200,6 +217,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if path == "/healthz":
+            return self.reply({"ok": True})
+        if not self.authorized():
+            return
         preview = re.fullmatch(r"/preview/([a-f0-9]{32})/?", path)
         if preview:
             try:
@@ -246,14 +267,14 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
                     folder=OUTPUT/key
                     if not (folder/"record.json").is_file():return self.send_error(404)
                     row=json.loads((folder/"record.json").read_text())
-                    archive.write(folder/row["name"],row["network"]+"/"+row["name"])
+                    archive.write(pg.cloud.cached(folder/row["name"]),row["network"]+"/"+row["name"])
             return self.send(output.getvalue(),"application/zip",attachment="playable-networks.zip")
         match = re.fullmatch(r"/download/([a-f0-9]{32})", path)
         if match:
             folder = OUTPUT / match[1]
             if (folder / "record.json").exists():
                 name = json.loads((folder / "record.json").read_text())["name"]
-                return self.send((folder/name).read_bytes(), "application/octet-stream", attachment=name)
+                return self.send(pg.cloud.cached(folder/name).read_bytes(), "application/octet-stream", attachment=name)
         files = {"/golive": ROOT/"golive.html", "/": ROOT/"library.html", "/editor": ROOT/"index.html", "/library.js": ROOT/"library.js", "/library.css": ROOT/"library.css", "/studio.js": ROOT/"studio.js", "/studio.css": ROOT/"studio.css",
                  "/preview": PROJECT/"dist/sand-bucket.html", "/logo.png": PROJECT/"public/art/SandBucketTitle.png"}
         file = files.get(path)
@@ -262,7 +283,9 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
         self.send_error(404)
 
     def do_POST(self):
-        origin = os.environ.get("STUDIO_PUBLIC_ORIGIN", f"http://127.0.0.1:{PORT}").rstrip("/")
+        if not self.authorized():
+            return
+        origin = ORIGIN.rstrip("/")
         if self.path not in ("/api/build","/api/import","/api/preview","/api/export","/api/replay","/api/library","/api/packages") or self.headers.get("Host") != urlsplit(origin).netloc or self.headers.get("Origin") != origin:
             return self.reply({"error":"YÃªu cáº§u khÃ´ng há»£p lá»‡."}, 403)
         locking=self.path in ("/api/build","/api/export","/api/packages")
@@ -286,7 +309,7 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
                 if not re.fullmatch(r"[a-f0-9]{32}",key): raise ValueError("Build ID không hợp lệ.")
                 folder=OUTPUT/key
                 record=json.loads((folder/"record.json").read_text())
-                artifact=folder/record["name"]
+                artifact=pg.cloud.cached(folder/record["name"])
                 if artifact.suffix==".zip":
                     with zipfile.ZipFile(artifact) as archive:
                         entry=next(n for n in archive.namelist() if n.endswith(".html"))
@@ -328,4 +351,12 @@ window.gameReady=()=>window.gameStart?.();window.gameEnd=()=>{ended=true;eventRe
 
 
 if __name__ == "__main__":
+    if os.environ.get("RENDER") or pg.cloud.enabled:
+        if not PASSWORD or len(PASSWORD) < 16:
+            sys.exit("Set STUDIO_PASSWORD to a random secret of at least 16 characters.")
+        if not pg.cloud.enabled:
+            sys.exit("Configure persistent storage before starting Studio.")
+        if not ORIGIN.startswith("https://"):
+            sys.exit("Configure a public domain or set STUDIO_PUBLIC_ORIGIN to the HTTPS URL.")
+        pg.cloud.restore()
     ThreadingHTTPServer((os.environ.get("STUDIO_BIND", "127.0.0.1"), PORT), Handler).serve_forever()

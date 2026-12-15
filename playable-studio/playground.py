@@ -1,4 +1,5 @@
 import os
+import cloud
 import base64
 import io
 import json
@@ -77,8 +78,11 @@ def import_source(data):
     key=uuid.uuid4().hex
     folder=UPLOADS/key
     folder.mkdir(parents=True)
-    (folder/"source.html").write_text(html,encoding="utf8")
-    (folder/"meta.json").write_text(json.dumps(meta),encoding="utf8")
+    (folder/"source.html").write_bytes(html.encode("utf8"))
+    pending=folder/"meta.tmp"
+    pending.write_text(json.dumps(meta),encoding="utf8")
+    cloud.publish(folder/"source.html", pending, "meta.json")
+    pending.replace(folder/"meta.json")
     return dict(id=key,**meta)
 
 
@@ -89,7 +93,7 @@ def source(key):
     if not isinstance(key,str) or not re.fullmatch(r"[0-9a-f]{32}",key):
         raise ValueError("Source không hợp lệ.")
     folder=UPLOADS/key
-    return (folder/"source.html").read_text(encoding="utf8"),json.loads((folder/"meta.json").read_text())
+    return cloud.cached(folder/"source.html").read_text(encoding="utf8"),json.loads((folder/"meta.json").read_text())
 
 
 def level_data(n):
