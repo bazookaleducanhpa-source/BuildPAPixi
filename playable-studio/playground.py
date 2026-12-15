@@ -20,10 +20,23 @@ FIELDS = re.compile(r'<script\b(?=[^>]*\bid=["\']playground-fields["\'])[^>]*>(.
 
 
 # Existing Studio snapshots predate the quality selector. Keep their bytes immutable.
+# Pixi application, queue map, tutorial overlay and end flag in each frozen bundle.
 PERFORMANCE_SOURCES = {
-    "65825cf93f6a459db3bc14a44512a0fe", "125df852e77c4d6f8c0100d82b6a8900",
-    "489e99090a394926952b3b49cc54f024", "64638c4110bb49afa8ae708c318779ce",
+    "65825cf93f6a459db3bc14a44512a0fe": ("Nt","pi","Je","je"),
+    "125df852e77c4d6f8c0100d82b6a8900": ("Gt","gi","Ze","He"),
+    "489e99090a394926952b3b49cc54f024": ("Yt","yi","_e","Ze"),
+    "64638c4110bb49afa8ae708c318779ce": ("YA","hB","Zt","qt"),
 }
+BUCKET_LAYER = (ROOT/"bucket-layer.js").read_text(encoding="utf8")
+
+
+def sharpen_queue(html,key):
+    app,queue,guide,ended=PERFORMANCE_SOURCES[key]
+    ready='window.dispatchEvent(new Event("playable-ready"))'
+    if html.count(ready)!=1:
+        return html
+    init=f"studioBucketLayer({app},{queue},()=>{guide}.visible||{ended});"
+    return html.replace(ready,BUCKET_LAYER+"\n"+init+ready,1)
 RENDER_OPTIONS = {
     "High": "antialias:!0,resolution:Math.min(devicePixelRatio,2)",
     "Balanced": "antialias:!1,resolution:Math.min(devicePixelRatio,1.5)",
@@ -47,6 +60,7 @@ def metadata(key):
     meta=json.loads((UPLOADS/key/"meta.json").read_text(encoding="utf8"))
     if key in PERFORMANCE_SOURCES:
         meta["studioRenderer"]="pixi-v1"
+        meta["snapshot"]=key
         meta["fields"].insert(0, dict(key="studioQuality", label="Render quality",
             type="select", options=list(RENDER_OPTIONS), default="Performance"))
     return meta
@@ -162,7 +176,7 @@ def configure(html,meta,settings):
             raise ValueError("Unexpected PixiJS renderer configuration")
         html=html.replace(original, RENDER_OPTIONS[quality], 1)
         if quality!="High":
-            html=optimize_depth(html)
+            html=sharpen_queue(optimize_depth(html),meta["snapshot"])
     encode=lambda data:json.dumps(data,separators=(",",":")).replace("<","\\u003c")
     script="window.playgroundValues="+encode(values)+";"
     if meta.get("levelPack")=="sand-bucket-v1" and "level" in values:
