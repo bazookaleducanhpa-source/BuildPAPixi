@@ -50,7 +50,11 @@ function activate(){
     writeValues({});presetMenu();schedule();
 }
 async function listSources(selected){
-    const entries=await (await fetch('/api/sources')).json();sources.clear();$('#source').replaceChildren();
+    const entries=await (await fetch('/api/sources')).json();
+    selectSource(entries,selected);
+}
+function selectSource(entries,selected){
+    sources.clear();$('#source').replaceChildren();
     for(const s of entries){sources.set(s.id,s);$('#source').add(opt(s.name,s.id));}
     $('#source').value=sources.has(selected)?selected:'workspace';activate();
 }
@@ -167,15 +171,20 @@ $('form').onsubmit=async e=>{
 };
 const creativeId=new URLSearchParams(location.search).get('creative');
 async function openCreative(){
-    const db=await(await fetch('/api/library')).json();
+    const [db,entries]=await Promise.all(['/api/library','/api/sources'].map(async path=>{
+        const response=await fetch(path);
+        if(!response.ok)throw Error('Không tải được dữ liệu. Vui lòng tải lại trang.');
+        return response.json();
+    }));
     const v=db.variants[creativeId];
     if(!v)throw Error('Creative not found.');
     const version=db.versions[v.version],concept=db.concepts[version.concept],app=db.apps[concept.app];
-    await listSources(version.source);
+    if(!entries.some(s=>s.id===version.source))throw Error('Không tìm thấy nguồn của Creative.');
+    selectSource(entries,version.source);
     writeValues(v.values);$('#variant').value=v.name;
     const main=$('main');
     const bar=document.createElement('header');bar.className='editorBar';
-    const brand=document.createElement('strong');brand.textContent='?  Playable Studio';
+    const brand=document.createElement('strong');brand.textContent='◈  Playable Studio';
     const title=document.createElement('span');title.textContent=version.name;
     const exit=document.createElement('a');exit.textContent='Exit Editor';exit.href='/#concept/'+concept.id;
     const save=document.createElement('button');save.type='button';save.textContent='Save Creative';save.className='editorSave';
@@ -239,9 +248,10 @@ async function openCreative(){
         }catch(err){$('#status').textContent=err.message;}finally{save.disabled=false;}
     };
     // Rotation controls and preview are shared with the standalone Playground.
+    document.documentElement.classList.remove('openingCreative');
     schedule();resize();
 }
-if(creativeId)openCreative().catch(e=>$('#status').textContent=e.message);
+if(creativeId)openCreative().catch(e=>$('#editorLoading p').textContent=e.message);
 else Promise.all([listSources(localStorage.getItem('studio.source')),history()]).then(async()=>{
     const id=new URLSearchParams(location.search).get('artifact');
     if(id){const rows=await(await fetch('/api/builds')).json();const row=rows.find(x=>x.id===id);if(!row)throw Error('Artifact not found');clearTimeout(debounce);replay=row;await preview(++previewVersion);}

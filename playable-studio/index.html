@@ -1,4 +1,18 @@
-<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Playable Studio · Playground</title><link rel="stylesheet" href="/studio.css"></head><body>
+<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Playable Studio</title>
+<script>
+// Choose the initial view before the browser can paint the standalone tools.
+if (new URLSearchParams(location.search).get('creative')) {
+    document.documentElement.classList.add('openingCreative');
+    document.title='Creative Editor · Playable Studio';
+} else document.title='Playable Studio · Playground';
+</script>
+<style>
+#editorLoading,.openingCreative body>header,.openingCreative body>main{display:none!important}
+.openingCreative #editorLoading{display:grid!important;min-height:100dvh;place-content:center;text-align:center;color:#e5e7eb;background:#101216;font:16px system-ui}
+#editorLoading a{color:#b7ed86}
+</style>
+<link rel="stylesheet" href="/studio.css"></head><body>
+<div id="editorLoading" role="status"><p>Đang mở Creative…</p><a href="/">Về thư viện</a></div>
 <header><div class="wrap mast"><strong><i>◈</i> Playable Studio</strong><span><b></b> Local workspace</span></div></header>
 <main class="wrap"><div class="crumb">Workspace　/　Playable Studio</div><h1>Playground</h1>
 <div class="layout"><section class="config"><div class="project"><img src="/logo.png" alt=""><div><h2 id="projectTitle">Playable</h2><small id="sourceSize"></small></div></div>
