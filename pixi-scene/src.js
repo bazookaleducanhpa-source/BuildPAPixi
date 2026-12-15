@@ -128,7 +128,7 @@ app.view.addEventListener('pointerdown',e=>{
     if(finished||(tutorialColumn>=0 && !(cfg.pauseSpin && window.studioRotationSession))||drag||e.button!==0||y<83||y>460)return;
     drag={id:e.pointerId,x:e.clientX,y:e.clientY};
     yawSpeed=pitchSpeed=frameYaw=framePitch=0;
-    app.view.setPointerCapture(e.pointerId);app.view.style.cursor='grabbing';
+    app.view.setPointerCapture(e.pointerId);
 });
 app.view.addEventListener('pointermove',movePointer);
 for(const type of ['pointerup','pointercancel','lostpointercapture']){
@@ -138,7 +138,7 @@ for(const type of ['pointerup','pointercancel','lostpointercapture']){
             movePointer(e);
             if(frameYaw||framePitch)sampleMomentum(1/60);
         }else yawSpeed=pitchSpeed=0;
-        drag=null;sinceRelease=0;app.view.style.cursor='';
+        drag=null;sinceRelease=0;
     });
 }
 function advanceRotation(dt){
