@@ -1,16 +1,16 @@
 const vscode = require('vscode');
 const path = require('node:path');
 const fs = require('node:fs/promises');
-const studio = 'http://127.0.0.1:8011';
+const web = 'https://buildpapixi.onrender.com';
+const local = 'http://127.0.0.1:8011';
+const sessionKey = 'studio.session.' + web;
 
-async function api(route, body) {
-    const response = await fetch(studio + '/api/' + route, body ? {
-        method: 'POST', headers: {'Content-Type': 'application/json', Origin: studio},
-        body: JSON.stringify(body)
-    } : {});
-    const value = await response.json();
-    if (!response.ok) throw new Error(value.error || response.statusText);
-    return value;
+async function request(url,options) {
+    try {
+        return await fetch(url,{...options,redirect:'manual',signal:AbortSignal.timeout(120000)});
+    } catch (err) {
+        throw Error('Cannot reach '+new URL(url).origin+' ('+(err.cause?.code||err.message)+'). Check the connection and refresh.');
+    }
 }
 
 async function build(project) {
@@ -40,7 +40,37 @@ async function projectsInWorkspace() {
 }
 exports.activate = context => {
     let panel, selected, busy=false, server;
+    let studio=web;
     const send = (type,data={})=>panel?.webview.postMessage({type,...data});
+    async function signIn(password){
+        if(!password)throw Error('Enter the Studio password.');
+        send('status',{text:'Signing in to '+web+'…'});
+        const response=await request(web+'/login',{
+            method:'POST',headers:{Origin:web},
+            body:new URLSearchParams({username:'studio',password,remember:'on'})
+        });
+        const cookie=response.headers.get('set-cookie')?.match(/^(studio_session=[^;]+)/)?.[1];
+        if(response.status!==303||!cookie)throw Error('Sign-in failed (HTTP '+response.status+'). Check the Studio password.');
+        await context.secrets.store(sessionKey,cookie);
+        return cookie;
+    }
+    async function api(route,body){
+        const call=cookie=>request(studio+'/api/'+route,{
+            method:body?'POST':'GET',
+            headers:{Accept:'application/json',...(cookie?{Cookie:cookie}:{}),
+                ...(body?{'Content-Type':'application/json',Origin:studio}:{})},
+            body:body?JSON.stringify(body):undefined
+        });
+        const response=await call(studio===web?await context.secrets.get(sessionKey):undefined);
+        if(response.status===401&&studio===web){
+            await context.secrets.delete(sessionKey);
+            send('session',{signedIn:false});
+            throw Error('Enter your password above to sign in to '+web+'.');
+        }
+        const value=await response.json().catch(()=>null);
+        if(!response.ok||!value)throw Error(value?.error||'Studio returned HTTP '+response.status+'. Refresh and try again.');
+        return value;
+    }
     async function chooseFile() {
         const files=await vscode.window.showOpenDialog({canSelectMany:false,filters:{Playable:['html','htm','zip']}});
         if (files) selected=files[0];
@@ -61,6 +91,15 @@ exports.activate = context => {
             selected=vscode.Uri.file(output);
             return selected;
         }
+        if(selected){
+            const dir=path.dirname(selected.fsPath);
+            const target=path.join(folder.fsPath,'dist',path.basename(selected.fsPath));
+            if(['dist','public'].includes(path.relative(folder.fsPath,dir))&&
+                (await fs.stat(target).catch(()=>null))?.isFile()){
+                selected=vscode.Uri.file(target);
+                return selected;
+            }
+        }
         const files=await vscode.workspace.findFiles(new vscode.RelativePattern(folder,'dist/**/*.{html,htm,zip}'));
         files.sort((a,b)=>Number(path.basename(a.fsPath)==='index.html')-Number(path.basename(b.fsPath)==='index.html'));
         if (!files.length) return chooseFile();
@@ -71,32 +110,56 @@ exports.activate = context => {
     async function play() {
         if (!selected && !await chooseFile()) return;
         if (!/\.html?$/i.test(selected.fsPath)) throw Error('Select a standalone HTML file to play.');
-        const html=await fs.readFile(selected.fsPath,'utf8');
+        const filename=selected.fsPath;
+        const html=(await fs.readFile(filename,'utf8')).replace(/<script id="studio-golive-shortcut">[\s\S]*?<\/script>/g,'');
+        const previewKey=require('node:crypto').randomUUID();
         const preview=require('node:http').createServer((req,res)=>{
             if (req.url!=='/' || req.method!=='GET') {res.writeHead(404).end();return;}
-            const key="<script>addEventListener('keydown',e=>{if(e.altKey&&(e.ctrlKey||e.metaKey)&&e.code==='KeyE'){e.preventDefault();location.href='vscode://bazooka-studio.playable-studio-publisher/open'}})</script>";
+            const key="<script>addEventListener('keydown',e=>{if(e.altKey&&(e.ctrlKey||e.metaKey)&&e.code==='KeyE'){e.preventDefault();location.href='vscode://bazooka-studio.playable-studio-publisher/open?preview="+previewKey+"'}})</script>";
             res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}).end(html.replace(/<\/body\s*>/i,m=>key+m));
         });
         await new Promise((resolve,reject)=>{preview.once('error',reject);preview.listen(0,'127.0.0.1',resolve);});
+        preview.key=previewKey;preview.file=vscode.Uri.file(filename);
         server?.close();server=preview;
         await vscode.env.openExternal(vscode.Uri.parse('http://127.0.0.1:'+server.address().port+'/'));
     }
     async function refresh() {
+        if(studio===web&&!await context.secrets.get(sessionKey)){
+            send('session',{signedIn:false});
+            send('status',{text:'Sign in above to load your web library.'});
+            return;
+        }
+        send('status',{text:'Connecting to '+studio+'…'});
         const db=await api('library');
-        send('library',{apps:Object.values(db.apps).map(({id,name})=>({id,name})),concepts:Object.values(db.concepts).map(({id,name,app})=>({id,name,app})),saved:context.workspaceState.get('destination',{})});
+        if(studio===web)send('session',{signedIn:true});
+        send('status',{text:'Connected to '+studio});
+        send('library',{apps:Object.values(db.apps).map(({id,name})=>({id,name})),concepts:Object.values(db.concepts).map(({id,name,app})=>({id,name,app})),saved:context.workspaceState.get('destination:'+studio,{})});
     }
     function open(file) {
-        if (file) selected=file;
-        if (panel) { panel.reveal();send('file',{name:selected?.fsPath||''});return; }
         const active=vscode.window.activeTextEditor?.document.uri;
-        if (!file && active?.scheme==='file' && /\.html?$/i.test(active.fsPath)) selected=active;
+        const current=file?.fsPath?file:active;
+        if(current?.fsPath&&/\.(html?|zip)$/i.test(current.fsPath))selected=current;
+        if (panel) { panel.reveal();send('file',{name:selected?.fsPath||''});send('showUpload');return; }
         panel=vscode.window.createWebviewPanel('playableStudioPublisher','Playable Studio · Build & upload',vscode.ViewColumn.Active,{enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[]});
         panel.onDidDispose(()=>{panel=undefined;});
         panel.webview.onDidReceiveMessage(async m=>{
             if (busy) return;
             busy=true;send('busy',{value:true});
             try {
-                if (m.action==='refresh') await refresh();
+                send('file',{name:selected?.fsPath||''});
+                if (m.action==='refresh') {
+                    studio=m.local?local:web;
+                    await refresh();
+                }
+                else if(m.action==='login'&&studio===web){
+                    await signIn(m.password);
+                    await refresh();
+                }
+                else if(m.action==='logout'){
+                    await context.secrets.delete(sessionKey);
+                    send('session',{signedIn:false});
+                    send('status',{text:'Signed out of Playable Studio in VS Code.'});
+                }
                 else if (m.action==='browse') await chooseFile();
                 else if (m.action==='play') await play();
                 else if (m.action==='library') await vscode.env.openExternal(vscode.Uri.parse(studio));
@@ -113,7 +176,7 @@ exports.activate = context => {
                     const source=await api('import',{name:path.basename(selected.fsPath),data:payload.toString('base64')});
                     const concept=m.concept || (await api('library',{action:'concept',app:m.app,name:m.newConcept})).id;
                     await api('library',{action:'version',name:m.name,source:source.id,concept});
-                    await context.workspaceState.update('destination',{app:m.app,concept});
+                    await context.workspaceState.update('destination:'+studio,{app:m.app,concept});
                     await refresh();send('published',{app:m.app,concept});send('status',{text:'Uploaded '+m.name});
                     await vscode.env.openExternal(vscode.Uri.parse(studio+'/#concept/'+concept));
                 }
@@ -125,10 +188,24 @@ exports.activate = context => {
     }
     context.subscriptions.push(vscode.commands.registerCommand('playableStudio.publish',open),vscode.window.registerUriHandler({async handleUri(uri){
         if (uri.path!=='/open' || !vscode.workspace.isTrusted) return;
-        const filename=new URLSearchParams(uri.query).get('file');
+        const params=new URLSearchParams(uri.query);
+        if(server&&params.get('preview')===server.key)return open(server.file);
+        const filename=params.get('file');
         if (filename && path.isAbsolute(filename) && /\.html?$/i.test(filename)) {
             const file=vscode.Uri.file(filename);
             if (vscode.workspace.getWorkspaceFolder(file) && (await fs.stat(filename).catch(()=>null))?.isFile()) { open(file); return; }
+        }
+        const name=params.get('name')||path.basename(filename||'');
+        if(name&&/^[\w.-]+\.html?$/i.test(name)){
+            const found=await vscode.workspace.findFiles('**/{dist,public}/'+name,'**/node_modules/**');
+            const dist=found.filter(f=>path.basename(path.dirname(f.fsPath))==='dist');
+            if(dist.length===1)return open(dist[0]);
+            if(found.length===1)return open(found[0]);
+        }
+        if(filename||name||params.has('preview')){
+            const chosen=await chooseFile();
+            if(chosen)open(chosen);
+            return;
         }
         open();
     }}),{dispose(){server?.close();panel?.dispose();}});

@@ -1,9 +1,9 @@
 {
   "name": "playable-studio-publisher",
   "displayName": "Playable Studio Publisher",
-  "description": "Build a Pixi playable and publish a creative to your local Studio library.",
+  "description": "Build a Pixi playable and publish it to Playable Studio on Render or localhost.",
   "publisher": "bazooka-studio",
-  "version": "1.1.2",
+  "version": "1.2.1",
   "engines": {
     "vscode": "^1.90.0"
   },

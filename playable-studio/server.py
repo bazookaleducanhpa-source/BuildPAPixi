@@ -3,7 +3,7 @@ import hmac
 import secrets
 import time
 from http.cookies import SimpleCookie, CookieError
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 import audio_export
 import playground as pg
 import library
@@ -99,6 +99,19 @@ window.studioAdVisible = new Promise(resolve => {
     return re.sub(r'(<script\b[^>]*>)(.*?</script\s*>)', defer_module, html, flags=re.I|re.S)
 
 
+def creative_stem(variant, source):
+    raw = variant.strip() or re.sub(r"\.(html?|zip)$", "", source, flags=re.I)
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f\x7f]', "_", raw).strip(" .")
+    stem = stem.encode()[:200].decode("utf8", "ignore").rstrip(" .") or "Creative"
+    if re.match(r"^(con|prn|aux|nul|com\d|lpt\d)(\.|$)", stem, re.I):
+        stem = "_" + stem
+    return stem
+
+
+def download_name(row):
+    return creative_stem(row.get("variant",""), row["source"]) + Path(row["name"]).suffix
+
+
 def build(params, html=None, source_name="Sand Bucket", variant=""):
     network = params.get("network")
     if network not in ("pangle", "applovin", "unity", "mintegral", "google", "web"):
@@ -168,24 +181,26 @@ e.preventDefault();e.stopImmediatePropagation();window.playableInstall();},true)
         html = re.sub(r'(<head\b[^>]*>)', lambda m: m[1]+meta, html, count=1, flags=re.I)
     data = audio_export.optimize(html).encode()
     html_size = len(data)
+    stem = creative_stem(variant, source_name)
     ext = "html"
     if network in ("pangle", "mintegral", "google"):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-            z.writestr("sand_bucket/sand_bucket.html" if network == "mintegral" else "index.html", data)
+            z.writestr(f"{stem}/{stem}.html" if network == "mintegral" else "index.html", data)
             if network == "pangle":
                 z.writestr("config.json", '{"Playable_orientation":1}')
         ext, data = "zip", archive.getvalue()
     size = len(data)
     key = uuid.uuid4().hex
-    name = f"sand-bucket-{network}.{ext}"
-    name = {"unity":"index.html", "mintegral":"sand_bucket.zip"}.get(network, name)
+    # Storage accepts only ASCII keys. The browser receives the full creative name.
+    name = f"artifact.{ext}"
     folder = OUTPUT / key
     folder.mkdir()
     (folder / name).write_bytes(data)
     record = dict(id=key, source=source_name, variant=variant, network=network, name=name, size=size, htmlSize=html_size,
                   created=datetime.now(timezone.utc).isoformat(), limit=0 if network=="web" else 5000000,
                   fits=(None if network=="web" else size < 5000000 if network in ("unity","pangle") else size <= 5000000))
+    record["downloadName"] = download_name(record)
     pending = folder / "record.tmp"
     pending.write_text(json.dumps(record), encoding="utf8")
     pg.cloud.publish(folder / name, pending, "record.json")
@@ -260,7 +275,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Frame-Options","SAMEORIGIN")
         self.send_header("Cache-Control", "no-store")
         if attachment:
-            self.send_header("Content-Disposition", f'attachment; filename="{attachment}"')
+            fallback = re.sub(r'[^a-zA-Z0-9_ .-]', "_", attachment)
+            self.send_header("Content-Disposition", f"""attachment; filename="{fallback}"; filename*=UTF-8''{quote(attachment, safe='')}""")
         self.end_headers()
         self.wfile.write(data)
 
@@ -332,14 +348,18 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
                     folder=OUTPUT/key
                     if not (folder/"record.json").is_file():return self.send_error(404)
                     row=json.loads((folder/"record.json").read_text())
-                    archive.write(pg.cloud.cached(folder/row["name"]),row["network"]+"/"+row["name"])
-            return self.send(output.getvalue(),"application/zip",attachment="playable-networks.zip")
+                    name=download_name(row)
+                    stem=Path(name).stem
+                    if not archive.filelist:
+                        bundle_name=stem+".zip"
+                    archive.write(pg.cloud.cached(folder/row["name"]),f'{stem}_{row["network"]}/{name}')
+            return self.send(output.getvalue(),"application/zip",attachment=bundle_name)
         match = re.fullmatch(r"/download/([a-f0-9]{32})", path)
         if match:
             folder = OUTPUT / match[1]
             if (folder / "record.json").exists():
-                name = json.loads((folder / "record.json").read_text())["name"]
-                return self.send(pg.cloud.cached(folder/name).read_bytes(), "application/octet-stream", attachment=name)
+                row = json.loads((folder / "record.json").read_text())
+                return self.send(pg.cloud.cached(folder/row["name"]).read_bytes(), "application/octet-stream", attachment=download_name(row))
         files = {"/golive": ROOT/"golive.html", "/": ROOT/"library.html", "/editor": ROOT/"index.html", "/library.js": ROOT/"library.js", "/library.css": ROOT/"library.css", "/studio.js": ROOT/"studio.js", "/studio.css": ROOT/"studio.css",
                  "/preview": PROJECT/"dist/sand-bucket.html", "/logo.png": PROJECT/"public/art/SandBucketTitle.png"}
         files["/monitor.js"] = ROOT/"monitor.js"

@@ -26,6 +26,8 @@ footer button{flex:auto}
 </style></head><body><div class="publisher"><header>Playable Studio</header><main>
 <nav><button id="buildTab">Build</button><button id="uploadTab" class="active">Upload to Creative Library</button></nav>
 <section id="destination"><h2>Creative Library</h2>
+<label>Upload destination<span class="inputrow"><select id="target"><option value="web">Web · buildpapixi.onrender.com</option><option value="local">Local · 127.0.0.1:8011</option></select><button data-action="logout" id="logout" hidden>Sign out</button></span></label>
+<label id="loginRow">Studio password<span class="inputrow"><input id="password" type="password" autocomplete="current-password" placeholder="Password for studio"><button id="login" class="primary">Sign in</button></span></label>
 <label>Available Applications<span class="inputrow"><select id="apps" aria-label="Available Applications"></select><button data-action="refresh" title="Refresh from Studio" aria-label="Refresh applications">↻</button></span></label>
 <label>Available Concepts<select id="concepts"></select></label><label id="newRow">Concept Name<input id="newName" maxlength="140"></label>
 <label>Build / Creative Name<input id="name" maxlength="140"></label></section>
@@ -38,11 +40,38 @@ function tab(value){upload=value;el('destination').hidden=!value;el('uploadTab')
 el('buildTab').onclick=()=>tab(false);el('uploadTab').onclick=()=>tab(true);
 function renderConcepts(id){const list=el('concepts');list.replaceChildren(...concepts.filter(c=>c.app===el('apps').value).map(c=>new Option(c.name,c.id)),new Option('< New Concept >',''));if([...list.options].some(o=>o.value===id))list.value=id;el('newRow').hidden=!!list.value;}
 el('apps').onchange=()=>renderConcepts();el('concepts').onchange=()=>el('newRow').hidden=!!el('concepts').value;
-document.addEventListener('click',e=>{const action=e.target.closest('[data-action]')?.dataset.action;if(action){el('status').textContent='';api.postMessage({action,app:el('apps').value,concept:el('concepts').value,newConcept:el('newName').value.trim(),name:el('name').value.trim()});}});
+function clearLibrary(){concepts=[];el('apps').replaceChildren();el('concepts').replaceChildren();el('newName').value='';}
+function session(signedIn){
+ const web=el('target').value==='web';
+ el('loginRow').hidden=!web||signedIn;
+ el('logout').hidden=!web||!signedIn;
+ el('password').value='';
+ if(web&&!signedIn)clearLibrary();
+}
+el('login').onclick=()=>{
+ const password=el('password').value;
+ el('password').value='';
+ api.postMessage({action:'login',password});
+};
+el('password').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();el('login').click();}};
+el('target').onchange=()=>{
+ clearLibrary();
+ const local=el('target').value==='local';
+ session(false);
+ api.postMessage({action:'refresh',local});
+};
+document.addEventListener('click',e=>{const action=e.target.closest('[data-action]')?.dataset.action;if(action){if(action==='logout')clearLibrary();el('status').textContent='';api.postMessage({action,local:el('target').value==='local',app:el('apps').value,concept:el('concepts').value,newConcept:el('newName').value.trim(),name:el('name').value.trim()});}});
 window.addEventListener('message',({data:m})=>{
+ if(m.type==='session')session(m.signedIn);
+ if(m.type==='showUpload')tab(true);
  if(m.type==='library'){const a=el('apps'),previous=a.value||m.saved.app,c=a.options.length?el('concepts').value:m.saved.concept;concepts=m.concepts;a.replaceChildren(...m.apps.map(x=>new Option(x.name,x.id)));if(m.apps.some(x=>x.id===previous))a.value=previous;renderConcepts(c);if(!m.apps.length)el('status').textContent='Create an app in Creative Library, then refresh.';}
  if(m.type==='published'){el('apps').value=m.app;renderConcepts(m.concept);}
- if(m.type==='file'){el('file').value=m.name;if(!el('name').value && m.name)el('name').value=m.name.split(/[\\/]/).pop().replace(/\.[^.]+$/,'');}
+ if(m.type==='file'){
+  const base=s=>s.split(/[\\/]/).pop().replace(/\.[^.]+$/,'');
+  const previous=base(el('file').value),next=base(m.name);
+  if(previous!==next||!el('name').value)el('name').value=next;
+  el('file').value=m.name;
+ }
  if(m.type==='busy')for(const control of document.querySelectorAll('button,select,input'))control.disabled=m.value;
  if(m.type==='status')el('status').textContent=m.text;
 });

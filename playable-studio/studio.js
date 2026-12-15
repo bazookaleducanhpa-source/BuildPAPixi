@@ -176,7 +176,7 @@ for(const [key,name] of Object.entries(networks)){
 async function history(){
     const rows=await(await fetch('/api/builds')).json();$('tbody').replaceChildren();$('#empty').hidden=!!rows.length;
     for(const r of rows){
-        const tr=$('tbody').insertRow();tr.insertCell().textContent=networks[r.network];const file=document.createElement('small');file.textContent=r.name;tr.cells[0].append(file);
+        const tr=$('tbody').insertRow();tr.insertCell().textContent=networks[r.network];const file=document.createElement('small');file.textContent=r.downloadName||r.name;tr.cells[0].append(file);
         for(const value of [r.variant||r.source||'Sand Bucket',mb(r.htmlSize),mb(r.size),r.limit?(r.fits?'Đạt · 5 MB':'Vượt 5 MB'):'—'])tr.insertCell().textContent=value;
         tr.cells[3].title=r.size+' bytes';tr.cells[4].className=r.limit?(r.fits?'ok':'over'):'';
         const cell=tr.insertCell(),play=document.createElement('button');play.type='button';play.textContent='Xem thử';play.className='replay';
