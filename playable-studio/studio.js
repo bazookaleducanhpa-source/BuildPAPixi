@@ -96,7 +96,7 @@ async function previewHTML(signal){
     if(replay)return (await post('replay',{id:replay.id},signal)).html;
     const settings=values();
     const key=current.studioRenderer==='pixi-v1'&&!current.levelPack
-        ? current.id+':'+settings.studioQuality : null;
+        ? [current.id,settings.studioQuality,settings.backgroundMusic].join(':') : null;
     if(key && previewCache?.key===key){
         for(const el of controls.values())if(!el.checkValidity())throw Error(el.validationMessage);
         delete settings.studioQuality;

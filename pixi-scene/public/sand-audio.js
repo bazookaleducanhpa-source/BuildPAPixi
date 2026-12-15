@@ -18,7 +18,7 @@
     }
     function sync() {
         if (!active()) Object.values(tracks).forEach(track => track.pause());
-        else if (!ended) play('music', 0.26, true);
+        else if (!ended && window.playgroundValues?.backgroundMusic !== false) play('music', 0.26, true);
     }
     document.addEventListener('pointerdown', event => {
         if (ended || event.target.tagName !== 'CANVAS') return;

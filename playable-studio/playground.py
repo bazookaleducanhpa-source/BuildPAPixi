@@ -164,11 +164,17 @@ def level_data(n):
 
 
 def configure(html,meta,settings):
-    if '<title>Sand Bucket · PixiJS</title>' in html and 'window.embeddedArt=' in html and 'window.sandAudioFiles=' not in html:
+    native_audio="decodeAudioData(" in html and ".backgroundMusic" in html
+    if not native_audio and '<title>Sand Bucket · PixiJS</title>' in html and 'window.embeddedArt=' in html and 'window.sandAudioFiles=' not in html:
         # Older standalone Sand Bucket builds predate the Unity audio port.
         scripts = ''.join('<script>'+(PROJECT/'public'/name).read_text(encoding='utf8')+'</script>' for name in ('sand-audio-data.js','sand-audio.js'))
         html = html.replace('</head>', scripts+'</head>', 1)
     values={f["key"]:validate(f,settings.get(f["key"],f["default"])) for f in meta["fields"]}
+    # The immutable bundle maps Fc to music. Leave the four effects intact.
+    if (meta.get("snapshot")=="64638c4110bb49afa8ae708c318779ce"
+            and values.get("backgroundMusic") is False
+            and "Vc={music:Fc,sand:mc,tap:Uc,dock:yc,clear:xc}" in html):
+        html=re.sub(r'Fc="data:audio/mpeg;base64,[A-Za-z0-9+/=]+"','Fc=""',html,count=1)
     if meta.get("studioRenderer")=="pixi-v1":
         quality=values.pop("studioQuality")
         original=RENDER_OPTIONS["High"]
