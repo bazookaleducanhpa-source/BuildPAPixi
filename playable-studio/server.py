@@ -125,7 +125,14 @@ def build(params, html=None, source_name="Sand Bucket", variant=""):
         sdk = '<script src="mraid.js"></script>'
         if network == "unity":
             sdk = ""
-            action = "if(window.playableEngaged && window.playableActive){" + action + "}"
+            # Keep a literal mraid.open(...) call for Unity's creative validator.
+            action = (
+                "if(!window.playableEngaged || !window.playableActive || !window.mraid || "
+                "typeof mraid.open !== 'function')return;"
+                "const [ios,android]=" + urls + ";"
+                "const url=/android/i.test(navigator.userAgent)?android:ios;"
+                "mraid.open(url);"
+            )
             lifecycle = """
 window.playableActive=false;
 function setViewable(value){window.playableActive=!!value;window.dispatchEvent(new Event('playable-view'));}
