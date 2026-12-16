@@ -100,7 +100,22 @@ async function action(which,id){
  }
  if(which==='rename')return dialog('Rename Creative',field('name','Creative Name',db.variants[id].name),'Rename',d=>api('library',{...d,action:which,id,revision:db.variants[id].revision}));
  if(which==='duplicate')return dialog('Duplicate Creative',field('name','Creative Name',db.variants[id].name+' Copy'),'Duplicate',d=>api('library',{...d,action:which,id}));
- if(which==='move')return dialog('Move Creative',select('version','Destination build',all('versions').filter(v=>v.id!==db.variants[id].version).map(v=>{const c=db.concepts[v.concept];return [v.id,db.apps[c.app].name+' / '+c.name+' / '+v.name];})),'Move',d=>api('library',{...d,action:which,id}));
+ if(which==='move'){
+  const creative=db.variants[id];
+  const targets=all('concepts').filter(c=>c.id!==concept.id)
+   .sort((a,b)=>Number(b.app===app.id)-Number(a.app===app.id)||db.apps[a.app].name.localeCompare(db.apps[b.app].name)||a.name.localeCompare(b.name));
+  if(!targets.length){$('#status').textContent='Create another concept before moving this creative.';return;}
+  const options=targets.map(c=>[c.id,db.apps[c.app].name+' / '+c.name]);
+  dialog('Move Creative','<p>'+esc(creative.name)+'</p>'+select('concept','Destination concept',[['','Select concept…'],...options],'')+
+   '<p>The creative keeps its build and settings. Store links come from the destination app.</p>','Move',async d=>{
+    await api('library',{action:'move',id,concept:d.concept,revision:creative.revision});
+    selectedCreative=id;
+    $('#search').value='';
+    location.hash=href('concept',d.concept);
+   });
+  $('#inputs select').required=true;
+  return;
+ }
  if(which==='delete')return dialog('Delete Creative','<p>Delete <b>'+esc(db.variants[id].name)+'</b>?</p>','Delete',()=>api('library',{action:which,id}));
  if(which==='download'){
  const ids=[...document.querySelectorAll('.net input:checked')].map(el=>packages.find(r=>r.network===el.value).id);

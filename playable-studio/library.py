@@ -139,6 +139,20 @@ def mutate(p, check_url):
                 row["name"]=title(p)
             elif op=="duplicate":
                 row=put(db,"variants",item(title(p) if p.get("name") else row["name"]+" Copy",version=row["version"],values=copy.deepcopy(row["values"]),revision=0))
+            elif op=="move" and "concept" in p:
+                if row["revision"]!=p.get("revision"):
+                    raise ValueError("Creative changed. Reload before moving.")
+                target=db["concepts"].get(p["concept"])
+                if not target or target["id"]==concept["id"]:
+                    raise ValueError("Choose a different destination concept.")
+                # Keep the frozen source and settings. Other creatives may still use the original build.
+                dest=next((v for v in db["versions"].values()
+                           if v["concept"]==target["id"] and v["source"]==version["source"]
+                           and v["name"]==version["name"]),None)
+                if dest is None:
+                    dest=put(db,"versions",item(version["name"],concept=target["id"],source=version["source"]))
+                row["version"]=dest["id"]
+                dest["updated"]=target["updated"]=db["apps"][target["app"]]["updated"]=now()
             elif op=="move":
                 dest=db["versions"][p["version"]]
                 _,meta=pg.source(dest["source"])
@@ -164,7 +178,7 @@ def prepare(key, build):
     with LOCK:
         db=read()
         variant,version,_,app=context(db,key)
-        adapter="network-adapters-v14" if version["source"] in pg.PERFORMANCE_SOURCES else "network-adapters-v6"
+        adapter="network-adapters-v15" if version["source"] in pg.PERFORMANCE_SOURCES else "network-adapters-v7"
         signature=hashlib.sha256(json.dumps([adapter,"creative-filenames-v1",version["source"],variant["values"],variant["name"],app["ios"],app["android"]],sort_keys=True).encode()).hexdigest()
         cache=db["packages"].get(key,{})
         if cache.get("signature")==signature: return cache["rows"]
