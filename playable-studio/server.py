@@ -489,6 +489,42 @@ window.gameReady=()=>window.gameStart?.();window.gameEnd=()=>{ended=true;eventRe
             if locking: LOCK.release()
 
 
+def check_capy_exports():
+    try:
+        db = library.read()
+        def kind(name):
+            name = re.sub(r'[^a-z0-9]', '', name.lower())
+            return {f'161226pasandbucketcappydoom{x}anhld':x for x in ('45s20tap','45sfull','60sfull')}.get(name)
+        def settings(values):
+            return [values.get(k) for k in ('seconds','clicks','timer')]
+        def digest(data):
+            return hashlib.sha256(data).hexdigest()[:16]
+        def report(phase, label, values, data):
+            clean = re.sub(rb'<script[^>]*id="(?:studio-settings|playground-fields)"[^>]*>.*?</script>', b'', data, flags=re.S)
+            print('CapyAudit', phase, label, settings(values), len(data), digest(data), digest(clean))
+        for key, row in db['variants'].items():
+            label = kind(row['name'])
+            if not label:
+                continue
+            version = db['versions'][row['version']]
+            raw, meta = pg.source(version['source'])
+            effective = {f['key']:row['values'].get(f['key'],f['default']) for f in meta['fields']}
+            report('saved', label, effective, pg.configure(raw, meta, row['values']).encode())
+        records = sorted((json.loads(f.read_text()) for f in OUTPUT.glob('*/record.json')), key=lambda r:r['created'], reverse=True)
+        seen = {}
+        for rec in records:
+            label = kind(rec.get('variant',''))
+            if rec['network']!='applovin' or not label or seen.get(label,0)>=3:
+                continue
+            seen[label]=seen.get(label,0)+1
+            data = pg.cloud.cached(OUTPUT/rec['id']/rec['name']).read_bytes()
+            match = re.search(rb'window\.playgroundValues=(\{.*?\});', data, re.S)
+            report(rec['created'][:19], label, json.loads(match[1]) if match else {}, data)
+        print('CapyAudit complete',len(seen))
+    except Exception as error:
+        print('CapyAudit failed', type(error).__name__)
+
+
 if __name__ == "__main__":
     if os.environ.get("RENDER") or pg.cloud.enabled:
         if not PASSWORD or len(PASSWORD) < 16:
@@ -498,5 +534,6 @@ if __name__ == "__main__":
         if not ORIGIN.startswith("https://"):
             sys.exit("Configure a public domain or set STUDIO_PUBLIC_ORIGIN to the HTTPS URL.")
         pg.cloud.restore()
+        threading.Thread(target=check_capy_exports,daemon=True).start()
         threading.Thread(target=library.check_queue_previews,daemon=True).start()
     ThreadingHTTPServer((os.environ.get("STUDIO_BIND", "127.0.0.1"), PORT), Handler).serve_forever()
