@@ -489,6 +489,32 @@ window.gameReady=()=>window.gameStart?.();window.gameEnd=()=>{ended=true;eventRe
             if locking: LOCK.release()
 
 
+def correct_capy_timer():
+    db = library.read()
+    target = '161226_PA_SandBucket_CappyDoom_45s_Full_AnhLD'
+    matches = [k for k,v in db['variants'].items() if v['name'].strip()==target]
+    if len(matches)!=1:
+        raise ValueError('Expected exactly one creative')
+    key = matches[0]
+    row, version, _, app = library.context(db, key)
+    raw, meta = pg.source(version['source'])
+    original = pg.configure(raw, meta, row['values'])
+    if hashlib.sha256(original.encode()).hexdigest()[:16] != '9ccfcb12f9ad0e6c':
+        return
+    settings = dict(row['values'], seconds=45)
+    updated = pg.configure(raw, meta, settings)
+    if updated==original:
+        raise ValueError('No timer change')
+    if json.loads(pg.cloud.transfer('index.json'))!=pg.cloud.index:
+        raise RuntimeError('Creative library changed')
+    library.mutate(dict(action='save',id=key,name=row['name'],revision=row['revision'],values=settings),store_link)
+    print('CapyFix saved 45s')
+    result=library.prepare(key,build,['applovin'])[0]
+    artifact=pg.cloud.transfer('builds/'+result['id']+'/'+result['name'])
+    values=json.loads(re.search(rb'window\.playgroundValues=(\{.*?\});',artifact,re.S)[1])
+    print('CapyFix export',values['seconds'],values['clicks'],hashlib.sha256(artifact).hexdigest()[:16])
+
+
 def check_capy_exports():
     try:
         db = library.read()
@@ -533,6 +559,11 @@ if __name__ == "__main__":
             sys.exit("Configure persistent storage before starting Studio.")
         if not ORIGIN.startswith("https://"):
             sys.exit("Configure a public domain or set STUDIO_PUBLIC_ORIGIN to the HTTPS URL.")
+        pg.cloud.restore()
+        try:
+            correct_capy_timer()
+        except Exception as error:
+            print('CapyFix failed',type(error).__name__)
         pg.cloud.restore()
         threading.Thread(target=check_capy_exports,daemon=True).start()
         threading.Thread(target=library.check_queue_previews,daemon=True).start()
