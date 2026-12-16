@@ -457,5 +457,17 @@ if __name__ == "__main__":
         if not ORIGIN.startswith("https://"):
             sys.exit("Configure a public domain or set STUDIO_PUBLIC_ORIGIN to the HTTPS URL.")
         pg.cloud.restore()
+        try:
+            print("Capy resolution migration", library.upgrade_capy_resolution())
+        except Exception as error:
+            print("Capy resolution migration failed", type(error).__name__)
+        pg.cloud.restore()
+        try:
+            row, version, _, _ = library.context(library.read(), "f8f3970d8c6a4cf28bbf0ad1193b610b")
+            stored = pg.cloud.transfer("uploads/" + version["source"] + "/source.html").decode()
+            preview = pg.configure(stored, pg.metadata(version["source"]), row["values"])
+            print("Capy resolution verified", preview.count("resolution:Math.max(2,Math.min(devicePixelRatio,3))")==1)
+        except Exception as error:
+            print("Capy resolution check failed", type(error).__name__)
         threading.Thread(target=library.check_queue_previews,daemon=True).start()
     ThreadingHTTPServer((os.environ.get("STUDIO_BIND", "127.0.0.1"), PORT), Handler).serve_forever()
