@@ -61,42 +61,6 @@ def read():
         return db
 
 
-def upgrade_capy_resolution():
-    """Move only the requested creative to a sharp copy of its immutable HTML."""
-    key = "f8f3970d8c6a4cf28bbf0ad1193b610b"
-    db = read()
-    if key not in db["variants"]:
-        return "creative missing"
-    row, version, concept, app = context(db, key)
-    html, meta = pg.source(version["source"])
-    low = "resolution:Math.min(devicePixelRatio,1.5)"
-    high = "resolution:Math.max(2,Math.min(devicePixelRatio,3))"
-    if "sand-bear.html" not in html and "Emerald Bear" not in html:
-        return "unexpected model"
-    if html.count(high) == 1:
-        pg.configure(html, meta, row["values"])
-        return "verified HD"
-    if html.count(low) != 1:
-        return "unexpected renderer"
-    sharp = html.replace(low, high, 1)
-    before = pg.configure(html, meta, row["values"])
-    if pg.configure(sharp, meta, row["values"]) != before.replace(low, high, 1):
-        return "settings mismatch"
-    def current():
-        return not pg.cloud.enabled or json.loads(pg.cloud.transfer("index.json")) == pg.cloud.index
-    if not current():
-        return "concurrent update"
-    source = pg.import_source(dict(name="sand-bear-hd.html", data=base64.b64encode(sharp.encode()).decode()))
-    # Preserve the original build for any other creatives referencing it.
-    dest = put(db, "versions", item(version["name"]+" HD", concept=concept["id"], source=source["id"]))
-    row.update(version=dest["id"], revision=row["revision"]+1, updated=now())
-    db["packages"].pop(key, None)
-    if not current():
-        return "concurrent update"
-    save(db)
-    return "updated HD"
-
-
 def check_queue_previews():
     """Check restored settings against the frozen builds without changing saved creatives."""
     db=read()
