@@ -174,22 +174,47 @@ def mutate(p, check_url):
         return {"id":row["id"]}
 
 
-def prepare(key, build):
+def package_results(db, key, networks, rows):
+    results=[dict(rows[n]) for n in networks]
+    for row in results:
+        if row["network"]!="applovin" or not row.get("sha256"):
+            continue
+        # Compare the final exported bytes, independent of download filenames.
+        row["identicalExports"]=[
+            other["variant"] for other_key,cache in db["packages"].items()
+            if other_key!=key and other_key in db["variants"]
+            for other in cache["rows"] if other["network"]=="applovin"
+            and other.get("sha256")==row["sha256"]
+        ]
+    return results
+
+
+def prepare(key, build, networks=None):
+    if networks is None:
+        networks=NETWORKS
+    elif not isinstance(networks,list) or not networks or any(n not in NETWORKS for n in networks):
+        raise ValueError("Select at least one valid network.")
+    networks=list(dict.fromkeys(networks))
     with LOCK:
         db=read()
         variant,version,_,app=context(db,key)
         adapter="network-adapters-v15" if version["source"] in pg.PERFORMANCE_SOURCES else "network-adapters-v7"
         signature=hashlib.sha256(json.dumps([adapter,"creative-filenames-v1",version["source"],variant["values"],variant["name"],app["ios"],app["android"]],sort_keys=True).encode()).hexdigest()
         cache=db["packages"].get(key,{})
-        if cache.get("signature")==signature: return cache["rows"]
+        rows={r["network"]:r for r in cache["rows"]} if cache.get("signature")==signature else {}
+        old=rows.get("applovin",{})
+        if "applovin" in networks and old.get("id") and not old.get("sha256"):
+            del rows["applovin"]
+        missing=[n for n in networks if n not in rows]
+        if not missing:
+            return package_results(db,key,networks,rows)
         html,meta=pg.source(version["source"])
         html=pg.configure(html,meta,variant["values"])
-        results=[]
-        for n in NETWORKS:
+        for n in missing:
             if n in ("unity","applovin") and not(app["ios"] or app["android"]):
-                results.append(dict(network=n,error="Add a store URL to the app."))
+                rows[n]=dict(network=n,error="Add a store URL to the app.")
             else:
-                results.append(build(dict(network=n,ios=app["ios"],android=app["android"]),html,app["name"],variant["name"]))
-        db["packages"][key]={"signature":signature,"rows":results}
+                rows[n]=build(dict(network=n,ios=app["ios"],android=app["android"]),html,app["name"],variant["name"])
+        db["packages"][key]={"signature":signature,"rows":list(rows.values())}
         save(db)
-        return results
+        return package_results(db,key,networks,rows)

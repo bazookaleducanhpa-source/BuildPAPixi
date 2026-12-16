@@ -264,14 +264,28 @@ async function openCreative(){
     mountPerformance(right);
     section.onclick=()=>{right.querySelector('#settingsTab').click();right.scrollIntoView({block:'nearest'});};
     let revision=v.revision;
-    save.onclick=async()=>{
+    const snapshot=()=>JSON.stringify([$('#variant').value,values()]);
+    let saved=snapshot();
+    async function saveCreative(){
+        if(save.disabled)return false;
         save.disabled=true;
         try{
+            const pending=snapshot();
             const selected=values();
             await post('library',{action:'save',id:v.id,revision,name:$('#variant').value,values:selected});
-            revision++;choose.selectedOptions[0].textContent=$('#variant').value;
+            saved=pending;
+            revision++;choose.selectedOptions[0].textContent=JSON.parse(saved)[0];
             $('#status').textContent='Creative saved.';
-        }catch(err){$('#status').textContent=err.message;}finally{save.disabled=false;}
+            return true;
+        }catch(err){$('#status').textContent=err.message;return false;}finally{save.disabled=false;}
+    }
+    save.onclick=saveCreative;
+    download.onclick=async event=>{
+        if(snapshot()===saved)return;
+        event.preventDefault();
+        if(confirm('Save your changes before opening Downloads?')&&await saveCreative()&&snapshot()===saved){
+            location.assign(download.href);
+        }
     };
     // Rotation controls and preview are shared with the standalone Playground.
     document.documentElement.classList.remove('openingCreative');

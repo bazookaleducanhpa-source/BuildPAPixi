@@ -1,5 +1,6 @@
 import base64
 import hmac
+import hashlib
 import secrets
 import time
 from http.cookies import SimpleCookie, CookieError
@@ -17,6 +18,7 @@ import re
 import shutil
 import subprocess
 import threading
+import tempfile
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -208,11 +210,35 @@ e.preventDefault();e.stopImmediatePropagation();window.playableInstall();},true)
                   created=datetime.now(timezone.utc).isoformat(), limit=0 if network=="web" else 5000000,
                   fits=(None if network=="web" else size < 5000000 if network in ("unity","pangle") else size <= 5000000))
     record["downloadName"] = download_name(record)
+    if network == "applovin":
+        record["sha256"] = hashlib.sha256(data).hexdigest()
     pending = folder / "record.tmp"
     pending.write_text(json.dumps(record), encoding="utf8")
     pg.cloud.publish(folder / name, pending, "record.json")
     pending.replace(folder / "record.json")
     return record
+
+
+def bundle_creatives(output, ids):
+    if not isinstance(ids, list) or not ids or any(
+        not isinstance(k, str) or not re.fullmatch(r"[a-f0-9]{32}", k) for k in ids
+    ):
+        raise ValueError("Select valid creative files.")
+    used = set()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
+        for key in dict.fromkeys(ids):
+            folder = OUTPUT / key
+            row = json.loads((folder / "record.json").read_text(encoding="utf8"))
+            name = download_name(row)
+            base = f'{Path(name).stem}_{row["network"]}'
+            directory = base
+            index = 1
+            while directory.casefold() in used:
+                index += 1
+                directory = f"{base} ({index})"
+            used.add(directory.casefold())
+            archive.write(pg.cloud.cached(folder / row["name"]), f"{directory}/{name}",
+                          compress_type=zipfile.ZIP_STORED if name.endswith(".zip") else zipfile.ZIP_DEFLATED)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -384,7 +410,7 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
         if not self.authorized():
             return
         origin = ORIGIN.rstrip("/")
-        if self.path not in ("/api/build","/api/import","/api/preview","/api/export","/api/replay","/api/library","/api/packages") or self.headers.get("Host") != urlsplit(origin).netloc or self.headers.get("Origin") != origin:
+        if self.path not in ("/api/build","/api/import","/api/preview","/api/export","/api/replay","/api/library","/api/packages","/api/bundle") or self.headers.get("Host") != urlsplit(origin).netloc or self.headers.get("Origin") != origin:
             return self.reply({"error":"YÃªu cáº§u khÃ´ng há»£p lá»‡."}, 403)
         locking=self.path in ("/api/build","/api/export","/api/packages")
         if locking and not LOCK.acquire(blocking=False):
@@ -401,7 +427,22 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
                     with LOCK: compile_project()
                 return self.reply(library.mutate(params,store_link))
             if self.path=="/api/packages":
-                return self.reply(library.prepare(params["id"],build))
+                return self.reply(library.prepare(params["id"],build,params.get("networks")))
+            if self.path=="/api/bundle":
+                with tempfile.TemporaryFile() as output:
+                    bundle_creatives(output, params.get("ids"))
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/zip")
+                    self.send_header("Content-Length", str(output.tell()))
+                    self.send_header("Content-Disposition", 'attachment; filename="Creatives.zip"')
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    output.seek(0)
+                    try:
+                        shutil.copyfileobj(output, self.wfile)
+                    except ConnectionError:
+                        pass
+                return
             if self.path=="/api/replay":
                 key=params.get("id","")
                 if not re.fullmatch(r"[a-f0-9]{32}",key): raise ValueError("Build ID không hợp lệ.")

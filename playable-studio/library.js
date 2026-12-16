@@ -11,8 +11,8 @@ const btn=(action,text,style='')=>'<button class="'+style+'" data-action="'+acti
 const date=s=>new Date(s).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
 const icon=a=>a.icon?'<img class="icon" src="'+esc(a.icon)+'" alt="">':'<span class="icon initial">'+esc(a.name[0])+'</span>';
 const mb=n=>(n/1e6).toFixed(2)+' MB';
-async function api(path,data){
- const r=await fetch('/api/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});
+async function api(path,data,signal){
+ const r=await fetch('/api/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data),signal}:{signal});
  const value=await r.json();if(!r.ok)throw Error(value.error||r.statusText);return value;
 }
 function context(kind,id){
@@ -38,6 +38,103 @@ async function load(){
  }catch(e){if(ticket===token)$('#status').textContent=e.message;}
 }
 let selectedCreative="";
+const checkedCreatives=new Set();
+let selectionConcept;
+function syncSelection(){
+ const boxes=[...document.querySelectorAll('[data-creative-check]')];
+ for(const box of boxes){
+  box.checked=checkedCreatives.has(box.value);
+  box.closest('tr').classList.toggle('batch-selected',box.checked);
+ }
+ const count=boxes.filter(box=>box.checked).length;
+ const master=$('#checkVisible');
+ master.disabled=!boxes.length;
+ master.checked=!!count&&count===boxes.length;
+ master.indeterminate=!!count&&count<boxes.length;
+ $('#batchDownload').disabled=!checkedCreatives.size;
+ $('#batchDownload').textContent='Download selected ('+checkedCreatives.size+')';
+ $('#clearChecks').hidden=!checkedCreatives.size;
+}
+function addSelection(rows,matches){
+ if(selectionConcept!==concept.id)checkedCreatives.clear();
+ selectionConcept=concept.id;
+ const valid=new Set(rows.map(r=>r.id));
+ for(const id of checkedCreatives)if(!valid.has(id))checkedCreatives.delete(id);
+ $('#content .heading').insertAdjacentHTML('beforeend','<div class="group"><button id="clearChecks">Clear</button><button class="primary" id="batchDownload"></button></div>');
+ $('#content thead th').insertAdjacentHTML('afterbegin','<input type="checkbox" id="checkVisible" aria-label="Select all visible creatives" title="Select all visible creatives">');
+ document.querySelectorAll('#content tbody tr').forEach((tr,i)=>{
+  const r=matches[i];
+  tr.cells[0].insertAdjacentHTML('afterbegin','<input type="checkbox" data-creative-check value="'+esc(r.id)+'" aria-label="Select '+esc(r.name)+'">');
+ });
+ syncSelection();
+}
+function downloadCreatives(){
+ const ids=[...checkedCreatives];
+ if(!ids.length)return;
+ const modal=$('#dialog'),submit=$('#submit'),controller=new AbortController();
+ const missing=!app.ios&&!app.android;
+ const options=Object.entries(names).map(([id,name])=>{
+  const disabled=missing&&['unity','applovin'].includes(id);
+  return '<label><input type="checkbox" name="network" value="'+id+'" '+(disabled?'disabled':'')+'>'+name+'</label>';
+ }).join('');
+ $('#dialog h2').textContent='Download '+ids.length+(ids.length===1?' creative':' creatives');
+ $('#inputs').innerHTML='<p>Choose networks to include in one ZIP file.</p><div class="network-grid">'+
+  '<label><input type="checkbox" id="allNetworks">All available networks</label>'+options+'</div>'+
+  (missing?'<p class="notice">Add a store URL to enable Unity Ads and AppLovin.</p>':'')+
+  '<p id="batchProgress" role="status"></p>';
+ const boxes=[...document.querySelectorAll('#inputs [name=network]:enabled')];
+ const master=$('#allNetworks'),progress=$('#batchProgress');
+ const refresh=()=>{
+  const n=boxes.filter(box=>box.checked).length;
+  master.indeterminate=n>0&&n<boxes.length;
+  master.checked=n===boxes.length;
+  submit.disabled=!n;
+  submit.textContent=n?'Download ZIP ('+n*ids.length+')':'Download ZIP';
+ };
+ master.onchange=()=>{for(const box of boxes)box.checked=master.checked;refresh();};
+ for(const box of boxes)box.onchange=refresh;
+ $('#error').textContent='';
+ refresh();
+ modal.addEventListener('close',()=>{controller.abort();submit.disabled=false;},{once:true});
+ modal.showModal();
+ $('#form').onsubmit=async event=>{
+  event.preventDefault();
+  const networks=boxes.filter(box=>box.checked).map(box=>box.value);
+  if(!networks.length||submit.disabled)return;
+  const controls=[master,...boxes,submit];
+  controls.forEach(el=>el.disabled=true);
+  $('#error').textContent='';
+  const files=[],warnings=[];
+  try{
+   for(const [i,id] of ids.entries()){
+    progress.textContent='Preparing '+(i+1)+' / '+ids.length+' · '+db.variants[id].name;
+    const rows=await api('packages',{id,networks},controller.signal);
+    for(const row of rows){
+     if(row.error)throw Error(db.variants[id].name+' · '+row.error);
+     if(row.identicalExports?.length)warnings.push(duplicateMessage(row));
+     files.push(row.id);
+    }
+   }
+   if(warnings.length&&!confirm(warnings.join('\n')+'\nDownload the selected files anyway?')){
+    progress.textContent='Review the creative settings before downloading.';
+    controls.forEach(el=>el.disabled=false);
+    return;
+   }
+   progress.textContent='Packing '+files.length+' files…';
+   const response=await fetch('/api/bundle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:files}),signal:controller.signal});
+   if(!response.ok)throw Error((await response.json()).error||response.statusText);
+   const url=URL.createObjectURL(await response.blob());
+   const a=document.createElement('a');
+   a.href=url;a.download='Creatives.zip';a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),60000);
+   modal.close();
+  }catch(err){
+   if(controller.signal.aborted)return;
+   $('#error').textContent=err.message;
+   controls.forEach(el=>el.disabled=false);
+  }
+ };
+}
 function renderTable(){
  const query=$('#search').value.toLowerCase();
  let rows,columns,heading;
@@ -56,10 +153,16 @@ function renderTable(){
  return '<tr>'+name+'<td>'+[r.ios&&'iOS',r.android&&'Android'].filter(Boolean).join(' · ')+'</td><td>'+children('concepts','app',r.id).length+'</td><td>'+date(r.updated)+'</td><td class="tools"><button class="mini" data-app="'+r.id+'" aria-label="Edit app">⋮</button></td></tr>';
  }).join('');
  $('#content').innerHTML='<div class="heading">'+heading+selector+'</div><div class="sheet"><table><thead><tr>'+columns.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>'+(!body?'<div class="empty">No '+heading.toLowerCase()+' found.</div>':'')+'</div>';
+ if(concept)addSelection(rows,matches);
+}
+function duplicateMessage(row){
+ return 'AppLovin · '+row.variant+' has the same HTML as a previous export of '+row.identicalExports.join(', ')+'. Renaming a file does not change its content.';
 }
 function renderDownloads(){
  const missing=(!app.ios&&!app.android)?'Add an App Store or Google Play URL to enable Unity Ads and AppLovin.':!app.ios?'App Store URL is empty. Store-link networks will use Google Play.':!app.android?'Google Play URL is empty. Store-link networks will use App Store.':'';
  $('#content').innerHTML='<div class="export"><aside class="side"><small>CREATIVE</small><h2>'+esc(variant.name)+'</h2><p>'+esc(version.name)+'</p>'+link('Edit creative',edit(variant.id))+'</aside><section><div class="heading"><label><input type="checkbox" id="selectAll"> AD NETWORKS</label>'+btn('download','Download selected','primary')+'</div>'+(missing?'<p class="notice">'+esc(missing)+'</p>':'')+(packages.length?packages.map(r=>'<div class="net"><input type="checkbox" aria-label="'+names[r.network]+'" value="'+r.network+'" '+(r.error?'disabled':'')+'><strong>'+names[r.network]+'</strong><span class="size '+(r.error||r.fits===false?'bad':'')+'" title="'+esc(r.error||r.size+' bytes')+'">'+esc(r.error||mb(r.size))+'</span>'+(r.error?'':link('↓','/download/'+r.id))+'</div>').join(''):'<p>Preparing network files…</p>')+'</section></div>';
+ const same=packages.find(r=>r.identicalExports?.length);
+ if(same)$('#content section .heading').insertAdjacentHTML('afterend','<p class="notice">'+esc(duplicateMessage(same))+'</p>');
 }
 const field=(key,label,value='',type='text')=>'<label for="f-'+key+'">'+esc(label)+'</label><input id="f-'+key+'" name="'+key+'" type="'+type+'" value="'+esc(value)+'">';
 const select=(key,label,items,val)=>'<label>'+esc(label)+'<select name="'+key+'">'+items.map(([k,v])=>'<option value="'+esc(k)+'" '+(k===val?'selected':'')+'>'+esc(v)+'</option>').join('')+'</select></label>';
@@ -135,10 +238,20 @@ document.addEventListener('click',e=>{
  if(el.dataset.conceptRename)return action('renameConcept',el.dataset.conceptRename);
  if(el.dataset.buildRename)return action('renameBuild',el.dataset.buildRename);
  if(el.id==='renameSelected' && selectedCreative)return action('rename',selectedCreative);
+ if(el.id==='batchDownload')return downloadCreatives();
+ if(el.id==='clearChecks'){checkedCreatives.clear();syncSelection();return;}
  if(el.dataset.app)appForm(db.apps[el.dataset.app]);else if(el.dataset.action)action(el.dataset.action,id);
  if(el.id==='selectAll')document.querySelectorAll('.net input:not(:disabled)').forEach(n=>n.checked=el.checked);
 });
 document.addEventListener('change',e=>{
+ if(e.target.matches('#checkVisible,[data-creative-check]')){
+  const boxes=e.target.id==='checkVisible'?document.querySelectorAll('[data-creative-check]'):[e.target];
+  for(const box of boxes){
+   if(e.target.checked)checkedCreatives.add(box.value);
+   else checkedCreatives.delete(box.value);
+  }
+  syncSelection();
+ }
  if(e.target.id==='creativeSelect'){selectedCreative=e.target.value;renderTable();$('#creativeSelect').focus();}
 });
 $('#cancel').onclick=$('#close').onclick=()=>$('#dialog').close();$('#search').oninput=()=>{if(!variant)renderTable();};
