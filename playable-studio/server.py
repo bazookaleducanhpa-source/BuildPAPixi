@@ -119,6 +119,35 @@ def download_name(row):
     return creative_stem(row.get("variant",""), row["source"]) + suffix
 
 
+def luna_fields(html, title):
+    if not pg.FIELDS.search(html):
+        return {}
+    # pg.configure writes the creative's selected values back into the schema.
+    groups = {}
+    for order, field in enumerate(pg.catalog(html, title)['fields']):
+        group = field.get('lunaClass')
+        kind = {'boolean':'boolean', 'number':'int32', 'text':'string'}.get(field['type'])
+        if not group:
+            continue
+        if not kind:
+            raise ValueError("Unsupported Luna field type for " + field['key'])
+        key = field['key']
+        value = field['default']
+        if kind == 'boolean':
+            value = int(value)
+        elif kind == 'string':
+            value = [value]
+        elif isinstance(value, float) or field.get('step', 1) < 1:
+            kind = 'single'
+        groups.setdefault(group, {})[key] = dict(
+            title=field.get('label', key), type=kind, defaultValue=value,
+            section='Game Settings', order=order, localization=0, options={})
+        if field.get('slider') and field['type'] == 'number':
+            groups[group][key]['constraints'] = dict(
+                value_min=field['min'], value_max=field['max'], value_step=field.get('step', 1))
+    return groups
+
+
 def luna_package(data, title, params):
     default = dict(applicationName=title, iosLink=params.get("ios") or "",
                    androidLink=params.get("android") or "", orientation="unspecified",
@@ -129,7 +158,7 @@ def luna_package(data, title, params):
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr("source.html", data)
         z.writestr("luna.json", json.dumps({"unity": {"packages": packages}}))
-        z.writestr("playground.json", json.dumps(dict(title=title, icon="", fields={})))
+        z.writestr("playground.json", json.dumps(dict(title=title, icon="", fields=luna_fields(data.decode(), title))))
     return archive.getvalue()
 
 
@@ -258,6 +287,8 @@ e.preventDefault();e.stopImmediatePropagation();window.playableInstall();},true)
                   created=datetime.now(timezone.utc).isoformat(), limit=0 if network in ("web","luna") else 5000000,
                   fits=(None if network in ("web","luna") else size < 5000000 if network in ("unity","pangle") else size <= 5000000))
     record["downloadName"] = download_name(record)
+    if network == "luna":
+        record["lunaFieldsVersion"] = library.LUNA_FIELDS_VERSION
     if network == "applovin":
         record["sha256"] = hashlib.sha256(data).hexdigest()
     pending = folder / "record.tmp"
