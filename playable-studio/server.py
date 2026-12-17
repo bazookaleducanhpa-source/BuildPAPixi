@@ -93,10 +93,14 @@ window.studioAdVisible = new Promise(resolve => {
 });
 </script>"""
     html = re.sub(r'(<head\b[^>]*>)', lambda m: m[1]+gate, html, count=1, flags=re.I)
+    return defer_modules(html, "studioAdVisible")
+
+
+def defer_modules(html, gate):
     def defer_module(match):
         tag = match[1]
         if re.search(r"""\btype\s*=\s*["']module["']""", tag, re.I) and not re.search(r'\ssrc\s*=', tag, re.I):
-            return tag + "\nawait window.studioAdVisible;\n" + match[2]
+            return tag + f"\nawait window.{gate};\n" + match[2]
         return match[0]
     return re.sub(r'(<script\b[^>]*>)(.*?</script\s*>)', defer_module, html, flags=re.I|re.S)
 
@@ -111,12 +115,27 @@ def creative_stem(variant, source):
 
 
 def download_name(row):
-    return creative_stem(row.get("variant",""), row["source"]) + Path(row["name"]).suffix
+    suffix = "_Luna.zip" if row["network"] == "luna" else Path(row["name"]).suffix
+    return creative_stem(row.get("variant",""), row["source"]) + suffix
+
+
+def luna_package(data, title, params):
+    default = dict(applicationName=title, iosLink=params.get("ios") or "",
+                   androidLink=params.get("android") or "", orientation="unspecified",
+                   supportedLanguages=["en"])
+    packages = dict(default=default, facebook=dict(assetID="", packageType=0),
+                    tiktok=dict(orientation=0))
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+        z.writestr("source.html", data)
+        z.writestr("luna.json", json.dumps({"unity": {"packages": packages}}))
+        z.writestr("playground.json", json.dumps(dict(title=title, icon="", fields={})))
+    return archive.getvalue()
 
 
 def build(params, html=None, source_name="Sand Bucket", variant=""):
     network = params.get("network")
-    if network not in ("pangle", "applovin", "unity", "mintegral", "google", "web"):
+    if network not in library.NETWORKS:
         raise ValueError("Network khÃ´ng há»£p lá»‡.")
     lifecycle = ""
     head = ""
@@ -141,6 +160,30 @@ function setViewable(value){window.playableActive=!!value;window.dispatchEvent(n
 function mraidReady(){mraid.addEventListener('viewableChange',setViewable);setViewable(mraid.isViewable());}
 if(window.mraid){if(mraid.getState()==='loading')mraid.addEventListener('ready',mraidReady);else mraidReady();}
 """
+    elif network == "luna":
+        # Keep the encoding declaration before the bridge and embedded settings.
+        sdk = '<meta charset="utf-8">'
+        action = "window.Luna?.Unity?.Playable?.InstallFullGame?.();"
+        lifecycle = """
+window.playableActive=false;
+window.studioLunaReady=new Promise(resolve=>{
+    function active(value){
+        window.playableActive=value;
+        window.dispatchEvent(new Event('playable-view'));
+    }
+    let started=false;
+    window.startGame=function(){
+        if(started)return;
+        started=true;
+        active(true);
+        resolve();
+    };
+    window.addEventListener('luna:pause',()=>active(false));
+    window.addEventListener('luna:resume',()=>active(started));
+    window.addEventListener('load',()=>{if(!window.Luna)window.startGame();},{once:true});
+});
+window.addEventListener('playable-end',()=>window.Luna?.Unity?.LifeCycle?.GameEnded?.(),{once:true});
+"""
     elif network == "mintegral":
         sdk = ""
         action = 'if(typeof window.install==="function")window.install();'
@@ -162,6 +205,9 @@ window.addEventListener('playable-end',()=>{if(typeof window.gameEnd==='function
         html = compile_project()
     if network == "google":
         html = google_lazy_load(html)
+    elif network == "luna":
+        html = re.sub(r'<meta\s+charset=["\']?utf-8["\']?\s*/?>', '', html, count=1, flags=re.I)
+        html = defer_modules(html, "studioLunaReady")
     if network != "web":
         bridge = ('<script id="studio-network">'+lifecycle+
                   'window.playableInstall=function(){'+action+'};'+
@@ -192,7 +238,9 @@ e.preventDefault();e.stopImmediatePropagation();window.playableInstall();},true)
     html_size = len(data)
     stem = creative_stem(variant, source_name)
     ext = "html"
-    if network in ("pangle", "mintegral", "google"):
+    if network == "luna":
+        ext, data = "zip", luna_package(data, variant.strip() or stem, params)
+    elif network in ("pangle", "mintegral", "google"):
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
             z.writestr(f"{stem}/{stem}.html" if network == "mintegral" else "index.html", data)
@@ -207,8 +255,8 @@ e.preventDefault();e.stopImmediatePropagation();window.playableInstall();},true)
     folder.mkdir()
     (folder / name).write_bytes(data)
     record = dict(id=key, source=source_name, variant=variant, network=network, name=name, size=size, htmlSize=html_size,
-                  created=datetime.now(timezone.utc).isoformat(), limit=0 if network=="web" else 5000000,
-                  fits=(None if network=="web" else size < 5000000 if network in ("unity","pangle") else size <= 5000000))
+                  created=datetime.now(timezone.utc).isoformat(), limit=0 if network in ("web","luna") else 5000000,
+                  fits=(None if network in ("web","luna") else size < 5000000 if network in ("unity","pangle") else size <= 5000000))
     record["downloadName"] = download_name(record)
     if network == "applovin":
         record["sha256"] = hashlib.sha256(data).hexdigest()
@@ -373,7 +421,7 @@ srcdoc="{escape(game)}"></iframe></body></html>"""
         if path == "/api/builds":
             rows = [json.loads(p.read_text()) for p in OUTPUT.glob("*/record.json")]
             return self.reply(sorted(rows, key=lambda r:r["created"], reverse=True))
-        bundle=re.fullmatch(r"/bundle/([a-f0-9]{32}(?:,[a-f0-9]{32}){1,5})",path)
+        bundle=re.fullmatch(r"/bundle/([a-f0-9]{32}(?:,[a-f0-9]{32}){1,6})",path)
         if bundle:
             output=io.BytesIO()
             with zipfile.ZipFile(output,"w",zipfile.ZIP_DEFLATED) as archive:
@@ -463,6 +511,11 @@ const previewClick=()=>eventReport(ended?'endCTA':'earlyCTA');
 window.mraid={getState:()=>'default',isViewable:()=>true,addEventListener:()=>{},open:previewClick};
 window.install=window.openAppStore=previewClick;window.ExitApi={exit:previewClick};
 window.gameReady=()=>window.gameStart?.();window.gameEnd=()=>{ended=true;eventReport('gameEnd');window.dispatchEvent(new Event('studio-native-end'))};</script>"""
+                if record["network"] == "luna":
+                    mock += """<script>
+window.Luna={Unity:{Playable:{InstallFullGame:previewClick},LifeCycle:{GameEnded:()=>eventReport('gameEnd')}}};
+window.addEventListener('load',()=>window.startGame(),{once:true});
+</script>"""
                 html=re.sub(r"(<head\b[^>]*>)",lambda m:m[1]+mock,html,count=1,flags=re.I)
                 return self.reply({"html":html})
             if self.path=="/api/import":
@@ -477,7 +530,7 @@ window.gameReady=()=>window.gameStart?.();window.gameEnd=()=>{ended=true;eventRe
             if self.path=="/api/preview":
                 return self.reply({"html":html})
             nets=params.get("networks",[])
-            if not isinstance(nets,list) or not nets or len(nets)>6 or any(n not in ("pangle","unity","applovin","mintegral","google","web") for n in nets):
+            if not isinstance(nets,list) or not nets or len(nets)>len(library.NETWORKS) or any(n not in library.NETWORKS for n in nets):
                 raise ValueError("Ch?n ?t nh?t m?t network h?p l?.")
             if set(nets)&{"unity","applovin"}:
                 store_urls(params)

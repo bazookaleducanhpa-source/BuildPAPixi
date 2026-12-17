@@ -1,5 +1,5 @@
 const $=s=>document.querySelector(s);
-const names={unity:'Unity Ads',applovin:'AppLovin',google:'Google Ads',mintegral:'Mintegral',pangle:'TikTok / Pangle',web:'Web offline'};
+const names={unity:'Unity Ads',applovin:'AppLovin',google:'Google Ads',mintegral:'Mintegral',pangle:'TikTok / Pangle',web:'Web offline',luna:'Luna Concept (ZIP)'};
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let db,app,concept,version,variant,route,token=0,packages=[];
 const all=(table)=>Object.values(db[table]);
@@ -120,6 +120,12 @@ function downloadCreatives(){
     controls.forEach(el=>el.disabled=false);
     return;
    }
+   if(files.length===1&&networks[0]==='luna'){
+    const a=document.createElement('a');
+    a.href='/download/'+files[0];a.click();
+    modal.close();
+    return;
+   }
    progress.textContent='Packing '+files.length+' files…';
    const response=await fetch('/api/bundle',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:files}),signal:controller.signal});
    if(!response.ok)throw Error((await response.json()).error||response.statusText);
@@ -162,6 +168,8 @@ function renderDownloads(){
  const missing=(!app.ios&&!app.android)?'Add an App Store or Google Play URL to enable Unity Ads and AppLovin.':!app.ios?'App Store URL is empty. Store-link networks will use Google Play.':!app.android?'Google Play URL is empty. Store-link networks will use App Store.':'';
  $('#content').innerHTML='<div class="export"><aside class="side"><small>CREATIVE</small><h2>'+esc(variant.name)+'</h2><p>'+esc(version.name)+'</p>'+link('Edit creative',edit(variant.id))+'</aside><section><div class="heading"><label><input type="checkbox" id="selectAll"> AD NETWORKS</label>'+btn('download','Download selected','primary')+'</div>'+(missing?'<p class="notice">'+esc(missing)+'</p>':'')+(packages.length?packages.map(r=>'<div class="net"><input type="checkbox" aria-label="'+names[r.network]+'" value="'+r.network+'" '+(r.error?'disabled':'')+'><strong>'+names[r.network]+'</strong><span class="size '+(r.error||r.fits===false?'bad':'')+'" title="'+esc(r.error||r.size+' bytes')+'">'+esc(r.error||mb(r.size))+'</span>'+(r.error?'':link('↓','/download/'+r.id))+'</div>').join(''):'<p>Preparing network files…</p>')+'</section></div>';
  const same=packages.find(r=>r.identicalExports?.length);
+ const luna=packages.find(r=>r.network==='luna'&&!r.error);
+ if(luna)$('#content aside').insertAdjacentHTML('beforeend','<p><a class="btn" href="/download/'+luna.id+'">↓ Download Luna ZIP</a></p>');
  if(same)$('#content section .heading').insertAdjacentHTML('afterend','<p class="notice">'+esc(duplicateMessage(same))+'</p>');
 }
 const field=(key,label,value='',type='text')=>'<label for="f-'+key+'">'+esc(label)+'</label><input id="f-'+key+'" name="'+key+'" type="'+type+'" value="'+esc(value)+'">';

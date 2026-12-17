@@ -1,6 +1,6 @@
 import {monitorPreview, mountPerformance} from './monitor.js';
 const $=s=>document.querySelector(s);
-const networks={pangle:'TikTok / Pangle',google:'Google Ads',mintegral:'Mintegral',unity:'Unity Ads',applovin:'AppLovin',web:'Web offline'};
+const networks={pangle:'TikTok / Pangle',google:'Google Ads',mintegral:'Mintegral',unity:'Unity Ads',applovin:'AppLovin',web:'Web offline',luna:'Luna Concept (ZIP)'};
 const mb=n=>(n/1e6).toFixed(3)+' MB';
 const sources=new Map(), controls=new Map();
 let replay=null,current, previewVersion=0, debounce;

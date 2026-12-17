@@ -12,7 +12,7 @@ import playground as pg
 
 FILE = pg.DATA / "library-data.json"
 LOCK = threading.RLock()
-NETWORKS = ("unity", "applovin", "mintegral", "google", "pangle", "web")
+NETWORKS = ("unity", "applovin", "mintegral", "google", "pangle", "web", "luna")
 
 
 def now():
