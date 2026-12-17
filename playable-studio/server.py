@@ -120,6 +120,19 @@ def download_name(row):
 
 
 def luna_package(data, title, params):
+    # Only games that read the Playworks API opt in via lunaClass.
+    fields = {}
+    schema = pg.FIELDS.search(data.decode("utf8"))
+    if schema:
+        for field in json.loads(schema[1]).get("fields", []):
+            group = field.get("lunaClass")
+            if not group or field["type"] != "number" or field.get("step") != 1:
+                continue
+            key = field["key"]
+            members = fields.setdefault(group, {})
+            members[key] = dict(title=key, type="int32", defaultValue=int(field["default"]),
+                                section="Gameplay", order=len(members), localization=0, options={},
+                                constraints={"value_"+k:field[k] for k in ("min","max") if k in field})
     default = dict(applicationName=title, iosLink=params.get("ios") or "",
                    androidLink=params.get("android") or "", orientation="unspecified",
                    supportedLanguages=["en"])
@@ -129,7 +142,7 @@ def luna_package(data, title, params):
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         z.writestr("source.html", data)
         z.writestr("luna.json", json.dumps({"unity": {"packages": packages}}))
-        z.writestr("playground.json", json.dumps(dict(title=title, icon="", fields={})))
+        z.writestr("playground.json", json.dumps(dict(title=title, icon="", fields=fields)))
     return archive.getvalue()
 
 
