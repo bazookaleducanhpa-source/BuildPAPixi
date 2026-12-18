@@ -21,6 +21,7 @@ import threading
 import tempfile
 import uuid
 import zipfile
+from local_html import prepare_local_html
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -236,7 +237,7 @@ window.addEventListener('playable-end',()=>{if(typeof window.gameEnd==='function
         html = google_lazy_load(html)
     elif network == "luna":
         html = re.sub(r'<meta\s+charset=["\']?utf-8["\']?\s*/?>', '', html, count=1, flags=re.I)
-        html = defer_modules(html, "studioLunaReady")
+        html = prepare_local_html(html, 'studioLunaReady')
     if network != "web":
         bridge = ('<script id="studio-network">'+lifecycle+
                   'window.playableInstall=function(){'+action+'};'+
@@ -250,14 +251,9 @@ e.preventDefault();e.stopImmediatePropagation();window.playableInstall();},true)
         html = re.sub(r"(<head\b[^>]*>)",lambda m:m[1]+sdk+bridge,html,count=1,flags=re.I).replace('href="./sand-bucket.html" download', 'href="#"')
     html = re.sub(r"</head\s*>", lambda m: head + m[0], html, count=1, flags=re.I)
     if network == "mintegral":
-        # The standalone Sand Bucket generator puts its bundled module last in body.
-        # A classic async function keeps its private scope and top-level await working on file://.
+        html = prepare_local_html(html)
         if 'window.embeddedArt=' in html:
-            before, marker, tail = html.rpartition('<script type="module">')
-            code, close, after = tail.partition('</script>')
-            if marker and close and after.lstrip().lower().startswith('</body>'):
-                code = code.replace('Object.hasOwn(', 'Object.prototype.hasOwnProperty.call(')
-                html = before + '<script>(async function(){\n"use strict";\n' + code + '\n})();</script>' + after
+            html = html.replace('Object.hasOwn(', 'Object.prototype.hasOwnProperty.call(')
         # Keep encoding within the first 1024 bytes, before settings and SDK scripts.
         html = re.sub(r'<meta\s+charset=["\']?utf-8["\']?\s*/?>', '', html, count=1, flags=re.I)
         html = re.sub(r'<meta\s+name=["\']viewport["\'][^>]*>', '', html, count=1, flags=re.I)
@@ -287,6 +283,8 @@ e.preventDefault();e.stopImmediatePropagation();window.playableInstall();},true)
                   created=datetime.now(timezone.utc).isoformat(), limit=0 if network in ("web","luna") else 5000000,
                   fits=(None if network in ("web","luna") else size < 5000000 if network in ("unity","pangle") else size <= 5000000))
     record["downloadName"] = download_name(record)
+    if network in ('luna','mintegral'):
+        record['localHtmlVersion'] = library.LOCAL_HTML_VERSION
     if network == "luna":
         record["lunaFieldsVersion"] = library.LUNA_FIELDS_VERSION
     if network == "applovin":

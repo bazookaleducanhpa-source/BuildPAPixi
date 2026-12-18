@@ -12,6 +12,7 @@ import playground as pg
 
 FILE = pg.DATA / "library-data.json"
 LOCK = threading.RLock()
+LOCAL_HTML_VERSION = 1
 LUNA_FIELDS_VERSION = 1
 NETWORKS = ("unity", "applovin", "mintegral", "google", "pangle", "web", "luna")
 
@@ -203,6 +204,9 @@ def prepare(key, build, networks=None):
         signature=hashlib.sha256(json.dumps([adapter,"creative-filenames-v1",version["source"],variant["values"],variant["name"],app["ios"],app["android"]],sort_keys=True).encode()).hexdigest()
         cache=db["packages"].get(key,{})
         rows={r["network"]:r for r in cache["rows"]} if cache.get("signature")==signature else {}
+        for target in ('mintegral','luna'):
+            if target in rows and rows[target].get('localHtmlVersion') != LOCAL_HTML_VERSION:
+                del rows[target]
         # Rebuild legacy Luna downloads once without invalidating other networks.
         if "luna" in rows and rows["luna"].get("lunaFieldsVersion") != LUNA_FIELDS_VERSION:
             del rows["luna"]
